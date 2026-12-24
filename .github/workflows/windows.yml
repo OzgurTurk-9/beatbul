@@ -1,0 +1,60 @@
+name: Windows
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vst:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Uygulamayı kur
+        shell: powershell
+        run: .\baslat.ps1 -SadeceKur
+      - name: Python testleri
+        shell: powershell
+        run: |
+          $root = "$env:LOCALAPPDATA\BeatIndirici"
+          & "$root\uv.exe" pip install --quiet --python "$root\venv\Scripts\python.exe" pytest
+          & "$root\venv\Scripts\python.exe" -X utf8 -m pytest -q tests
+      - name: Gerçek YouTube denemesi
+        continue-on-error: true
+        shell: powershell
+        run: |
+          & "$env:LOCALAPPDATA\BeatIndirici\venv\Scripts\python.exe" -X utf8 ci\youtube_dene.py
+      - name: Eklentiyi derle
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 -Source https://api.nuget.org/v3/index.json -OutputDirectory "$env:RUNNER_TEMP\webview2"
+          cmake -S vst -B build -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:RUNNER_TEMP\webview2"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --parallel
+      - name: Eklentiyi pluginval ile sına
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip pluginval
+          $p = Start-Process pluginval\pluginval.exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput pv.txt -ArgumentList '--strictness-level 5 --timeout-ms 120000 --validate "build\BeatIndirici_artefacts\Release\VST3\Beat Indirici.vst3"'
+          Get-Content pv.txt | Select-Object -Last 60
+          exit $p.ExitCode
+      - name: Ekran görüntüsü al
+        shell: powershell
+        run: .\ci\ekran.ps1 "build\BeatIndirici_artefacts\Release\Standalone\Beat Indirici.exe" "$pwd\ekran.png"
+      - name: Paketle
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory paket | Out-Null
+          Copy-Item vst\VST-Kur.bat paket
+          Copy-Item -Recurse "build\BeatIndirici_artefacts\Release\VST3\Beat Indirici.vst3" paket
+          if (Test-Path ekran.png) { Copy-Item ekran.png paket }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vst
+          path: paket

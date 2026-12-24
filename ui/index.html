@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="{{TOKEN}}">
+<title>Beat İndirici</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <nav aria-label="Bölümler">
+    <button id="tab-discover" type="button" aria-current="page">Keşfet</button>
+    <button id="tab-channels" type="button">Kanallarım</button>
+  </nav>
+  <form id="search" role="search">
+    <input id="query" type="search" placeholder="Beat ara veya YouTube linki yapıştır" aria-label="Beat ara veya YouTube linki yapıştır" autocomplete="off" spellcheck="false" autofocus>
+  </form>
+  <button id="toggle-jobs" type="button" aria-expanded="false" aria-controls="jobs">İndirilenler <span id="count" hidden></span></button>
+</header>
+
+<main>
+  <section id="start">
+    <h1>Bugün ne üzerine yazıyorsun?</h1>
+    <div id="chips"></div>
+  </section>
+
+  <section id="channel-bar" hidden>
+    <select id="channel" aria-label="Kanal"></select>
+    <label class="check"><input id="only-beats" type="checkbox" checked> Sadece beat'ler</label>
+    <span class="grow"></span>
+    <button id="refresh" class="text" type="button">Yenile</button>
+    <button id="manage" class="text" type="button">Kanalları yönet</button>
+  </section>
+
+  <section id="connect" hidden>
+    <h1>Takip ettiğin kanalları getir</h1>
+    <div class="ways">
+      <div>
+        <h2>Google hesabınla bağlan</h2>
+        <p>Yalnızca abonelik listen okunur. İlk seferde Google'da kendine ait ücretsiz bir erişim dosyası oluşturman gerekir.</p>
+        <details>
+          <summary>Dosya nasıl oluşturulur?</summary>
+          <ol>
+            <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Yeni bir proje oluştur</a>, adı fark etmez.</li>
+            <li><a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> sayfasında Etkinleştir'e bas.</li>
+            <li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> sayfasında kurulumu yap. Kitle olarak Harici'yi seç, sonra Kitle sayfasında kendi e-postanı test kullanıcısı ekle.</li>
+            <li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">İstemciler</a> sayfasında türü Masaüstü uygulaması olan bir istemci oluştur ve JSON dosyasını indir.</li>
+            <li>Dosyayı aşağıdan seç. Google "doğrulanmamış uygulama" uyarısı verirse bu senin kendi projen olduğu içindir, Devam'a bas.</li>
+          </ol>
+        </details>
+        <div class="row">
+          <label class="button">JSON dosyasını seç<input id="client-file" type="file" accept=".json,application/json"></label>
+          <button id="connect-google" class="button" type="button" hidden>Bağlan ve eşitle</button>
+        </div>
+        <p id="google-status" role="status"></p>
+      </div>
+      <div>
+        <h2>Abonelik dosyasından aktar</h2>
+        <p>Geliştirici ayarı gerektirmez. <a href="https://takeout.google.com/settings/takeout/custom/youtube" target="_blank" rel="noopener">Google Takeout</a>'ta yalnızca abonelikleri dışa aktar, gelen CSV dosyasını buradan seç.</p>
+        <div class="row"><label class="button">CSV dosyasını seç<input id="csv-file" type="file" accept=".csv,text/csv"></label></div>
+        <p id="csv-status" role="status"></p>
+      </div>
+    </div>
+    <p class="hint">Keşfet'te bir kanal adına basarak tek tek de ekleyebilirsin.</p>
+    <div id="channel-list-box" hidden>
+      <h2>Takip ettiklerin</h2>
+      <ul id="channel-list"></ul>
+    </div>
+  </section>
+
+  <p id="message" role="status" hidden></p>
+  <section id="results" aria-label="Beat'ler"></section>
+  <button id="more" class="button" type="button" hidden>Daha fazla göster</button>
+</main>
+
+<aside id="jobs" aria-label="İndirilenler" hidden>
+  <div class="split"><h2>İndirilenler</h2><button id="open-folder" class="text" type="button">Klasörü aç</button></div>
+  <p id="no-jobs">İndirdiğin beat'ler burada görünür.</p>
+  <ul id="job-list"></ul>
+  <div class="settings">
+    <p class="split"><span id="folder"></span><button id="pick-folder" class="text" type="button">Değiştir</button></p>
+    <label class="check"><input id="detect" type="checkbox"> BPM ve tonu dosyaya yaz</label>
+  </div>
+</aside>
+
+<footer id="player" aria-label="Oynatıcı" hidden>
+  <audio id="audio" preload="auto"></audio>
+  <div class="now">
+    <img id="now-cover" alt="">
+    <div><p id="now-title"></p><p id="now-meta"></p></div>
+  </div>
+  <div class="transport">
+    <div class="keys">
+      <button id="prev" type="button" aria-label="Önceki"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button id="play" type="button" aria-label="Çal"><svg viewBox="0 0 24 24"><path id="play-icon" d="M7 4v16l13-8z"/></svg></button>
+      <button id="next" type="button" aria-label="Sonraki"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    </div>
+    <div class="seek"><span id="at">0:00</span><input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Konum"><span id="length">0:00</span></div>
+  </div>
+  <div class="extras">
+    <input id="volume" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Ses seviyesi">
+    <div id="now-actions" class="actions"></div>
+  </div>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

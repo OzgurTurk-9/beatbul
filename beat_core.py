@@ -1,0 +1,224 @@
+"""İndirme çekirdeği: YouTube linkinden FL Studio'ya hazır MP3 / WAV üretir.
+
+Arayüz (2. adım) da bu modülü kullanacak; burada ekrana yazdırma yoktur.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Iterable
+from urllib.parse import parse_qs, urlparse
+
+import imageio_ffmpeg
+import yt_dlp
+
+from analiz import Analysis, analyze, bpm_from_text, key_from_text
+from wavtempo import write_tempo
+
+FORMATS = {
+    "mp3": ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"],
+    "wav": ["-c:a", "pcm_s24le"],
+}
+SAMPLE_RATE = "44100"
+PAGE_SIZE = 24
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{n}{i}" for n in ("COM", "LPT") for i in range(1, 10))}
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class BeatError(Exception):
+    """Kullanıcıya olduğu gibi gösterilebilecek hata."""
+
+
+@dataclass
+class Beat:
+    title: str
+    channel: str
+    duration: float | None
+    files: list[Path]
+    analysis: Analysis
+
+
+def is_youtube_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and (
+        host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+    )
+
+
+def video_id(url: str) -> str | None:
+    """YouTube linkindeki video kimliği; tek bir videoya ait değilse None."""
+    if not is_youtube_url(url):
+        return None
+    parsed = urlparse(url)
+    parts = [p for p in parsed.path.split("/") if p]
+    if (parsed.hostname or "").lower() == "youtu.be":
+        found = parts[0] if parts else ""
+    elif parts and parts[0] in ("shorts", "embed", "live") and len(parts) > 1:
+        found = parts[1]
+    else:
+        found = parse_qs(parsed.query).get("v", [""])[0]
+    return found if is_video_id(found) else None
+
+
+def is_video_id(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", value) is not None
+
+
+def search(query: str, page: int = 0) -> list[dict]:
+    """YouTube araması. Aramaya link yapıştırılırsa yalnızca o video döner."""
+    query = query.strip()
+    if "://" in query:
+        found = video_id(query)
+        if not found:
+            raise BeatError("Bu link tek bir YouTube videosuna ait değil.")
+        target, first = f"https://www.youtube.com/watch?v={found}", 1
+        if page:
+            return []
+    else:
+        first = page * PAGE_SIZE + 1
+        target = f"ytsearch{first + PAGE_SIZE - 1}:{query}"
+    options = {
+        "extract_flat": True, "skip_download": True, "noplaylist": True,
+        "playlist_items": f"{first}:{first + PAGE_SIZE - 1}",
+        "quiet": True, "no_warnings": True, "logger": _Silent(), "js_runtimes": _js_runtimes(),
+    }
+    info = _extract(target, options, download=False, failure="Arama yapılamadı") or {}
+    entries = info["entries"] if "entries" in info else [info]
+    return [
+        {
+            "id": e["id"],
+            "title": e.get("title") or "Adsız video",
+            "channel": e.get("channel") or e.get("uploader") or "",
+            "channel_id": e.get("channel_id") or "",
+            "duration": e.get("duration"),
+            "views": e.get("view_count"),
+        }
+        for e in entries
+        if e and is_video_id(e.get("id")) and e.get("live_status") not in ("is_live", "is_upcoming")
+    ]
+
+
+def _extract(url: str, options: dict, download: bool, failure: str):
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            return ydl.extract_info(url, download=download)
+    except yt_dlp.utils.DownloadError as exc:
+        message = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).removeprefix("ERROR: ")
+        raise BeatError(f"{failure}: {message}") from exc
+
+
+def safe_name(title: str) -> str:
+    """Windows'ta geçerli, okunabilir bir dosya adı."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", title)
+    name = re.sub(r"\s+", " ", name).strip()[:120].strip(" .")
+    if not name:
+        return "beat"
+    if name.split(".")[0].strip().upper() in _RESERVED:
+        name = "_" + name
+    return name
+
+
+def file_name(title: str, analysis: Analysis) -> str:
+    """Başlıkta zaten yazan BPM veya tonu tekrarlamaz."""
+    parts = [safe_name(title)]
+    if analysis.bpm and not bpm_from_text(title):
+        parts.append(f"{analysis.bpm:g} BPM")
+    if analysis.key and not key_from_text(title):
+        parts.append(analysis.key)
+    return " - ".join(parts)
+
+
+def _free_path(folder: Path, name: str, ext: str) -> Path:
+    path, n = folder / f"{name}.{ext}", 2
+    while path.exists():
+        path, n = folder / f"{name} ({n}).{ext}", n + 1
+    return path
+
+
+def _convert(source: Path, target: Path, fmt: str, title: str, channel: str, bpm: float | None) -> None:
+    result = subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-y", "-i", str(source),
+         "-map", "0:a:0", "-map_metadata", "-1", "-ar", SAMPLE_RATE, "-ac", "2", *FORMATS[fmt],
+         "-metadata", f"title={title}", "-metadata", f"artist={channel}",
+         *(["-metadata", f"TBPM={round(bpm)}"] if bpm and fmt == "mp3" else []), str(target)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW,
+    )
+    if result.returncode:
+        raise BeatError(f"{fmt.upper()} dosyasına çevrilemedi: {result.stderr.strip()[-300:]}")
+    if bpm and fmt == "wav":
+        write_tempo(target, bpm)
+
+
+def _js_runtimes() -> dict:
+    try:
+        import deno
+        return {"deno": {"path": deno.find_deno_bin()}}
+    except (ImportError, FileNotFoundError):
+        return {"deno": {}}
+
+
+def download(url: str, formats: Iterable[str], folder: Path,
+             progress: Callable[[float], None] | None = None, detect: bool = True) -> Beat:
+    """Tek videonun sesini indirir. progress, 0 ile 1 arasında değer alır.
+
+    detect açıksa BPM ve ton dosya adına, tempo ayrıca dosyanın içine yazılır.
+    """
+    formats = list(dict.fromkeys(formats))
+    if not formats or any(f not in FORMATS for f in formats):
+        raise BeatError("Format mp3 veya wav olmalı.")
+    url = url.strip()
+    if not is_youtube_url(url):
+        raise BeatError("Bu bir YouTube linkine benzemiyor.")
+    return _download(url, formats, Path(folder), progress, detect)
+
+
+def _download(url, formats, folder, progress, detect=False) -> Beat:
+    def hook(d):
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if progress and d["status"] == "downloading" and total:
+            progress(min(d.get("downloaded_bytes", 0) / total, 1.0))
+
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="beat-", ignore_cleanup_errors=True) as tmp:
+        options = {
+            "format": "bestaudio/best",
+            "outtmpl": os.path.join(tmp, "source.%(ext)s"),
+            "noplaylist": True,
+            "playlist_items": "1",
+            "match_filter": yt_dlp.utils.match_filter_func("!is_live & live_status!=?is_upcoming"),
+            "progress_hooks": [hook],
+            "quiet": True, "no_warnings": True, "noprogress": True,
+            "logger": _Silent(),
+            "js_runtimes": _js_runtimes(),
+        }
+        info = _extract(url, options, download=True, failure="İndirilemedi")
+        sources = [p for p in Path(tmp).glob("source.*") if p.suffix != ".part"]
+        if not info or not sources:
+            raise BeatError("Bu linkte indirilebilir ses yok (canlı yayın veya liste olabilir).")
+
+        title = info.get("title") or "beat"
+        channel = info.get("channel") or info.get("uploader") or ""
+        analysis = analyze(sources[0], title, info.get("description") or "") if detect else Analysis()
+        name = file_name(title, analysis)
+        files = []
+        for fmt in formats:
+            converted = Path(tmp) / f"out.{fmt}"
+            _convert(sources[0], converted, fmt, title, channel, analysis.bpm)
+            target = _free_path(folder, name, fmt)
+            shutil.move(converted, target)
+            files.append(target)
+        return Beat(title, channel, info.get("duration"), files, analysis)
+
+
+class _Silent:
+    def debug(self, msg): pass
+    info = warning = error = debug

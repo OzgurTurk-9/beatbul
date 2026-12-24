@@ -1,0 +1,6 @@
+yt-dlp[default,deno]
+imageio-ffmpeg
+numpy
+certifi
+keysh>=1.2
+pywebview>=6

@@ -1,0 +1,79 @@
+import json, sys, time, urllib.error, urllib.request, threading
+from pathlib import Path
+import pytest
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import beat_core as core
+from analiz import Analysis
+from server import Server
+
+ID = "dQw4w9WgXcQ"
+
+
+@pytest.fixture
+def app(tmp_path):
+    s = Server(tmp_path / "ayar" / "a.json")
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s
+    s.jobs.close(); s.shutdown()
+
+
+def call(app, path, body=None, **headers):
+    req = urllib.request.Request(app.url + path, json.dumps(body).encode() if body is not None else None,
+                                 {"X-Token": app.token, **headers})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_rejects_other_sites(app):
+    assert call(app, "api/jobs", **{"X-Token": "x"})[0] == 403
+    assert call(app, "api/jobs", Host="evil.com")[0] == 403
+    assert call(app, "api/download", {"id": "../../etc", "format": "wav"})[0] == 400
+
+
+def test_queue(app, monkeypatch, tmp_path):
+    def fake(url, formats, folder, progress, detect):
+        progress(0.5); time.sleep(0.1)
+        if formats == ["mp3"]:
+            raise core.BeatError("olmadı")
+        return core.Beat("t", "c", 1, [folder / "t.wav"], Analysis(140, "F#m", True))
+    monkeypatch.setattr(core, "download", fake)
+    first = call(app, "api/download", {"id": ID, "title": "t", "format": "wav"})[1]
+    assert call(app, "api/download", {"id": ID, "title": "t", "format": "wav"})[1]["id"] == first["id"]
+    call(app, "api/download", {"id": ID, "title": "t", "format": "mp3"})
+    time.sleep(0.5)
+    mp3, wav = call(app, "api/jobs")[1]
+    assert wav["info"] == "140 BPM · F#m (tahmini)"
+    assert (wav["state"], mp3["state"], mp3["error"]) == ("done", "failed", "olmadı")
+
+
+def test_search_mapping(monkeypatch):
+    seen = {}
+    def fake(url, options, download, failure):
+        seen.update(url=url, items=options["playlist_items"])
+        return {"entries": [{"id": ID, "title": "A", "uploader": "U", "duration": 61.0, "view_count": 5},
+                            {"id": "UCxxxxxxxxxxxxxxxxxxxxxx", "title": "kanal"},
+                            {"id": ID, "title": "canlı", "live_status": "is_live"}]}
+    monkeypatch.setattr(core, "_extract", fake)
+    assert core.search("x", 1) == [{"id": ID, "title": "A", "channel": "U", "duration": 61.0, "views": 5, "channel_id": ""}]
+    assert seen == {"url": "ytsearch48:x", "items": "25:48"}
+
+
+@pytest.mark.parametrize("url,want", [
+    (f"https://www.youtube.com/watch?v={ID}&list=RD", ID), (f"https://youtu.be/{ID}?si=x", ID),
+    (f"https://youtube.com/shorts/{ID}", ID), ("https://www.youtube.com/playlist?list=PL1", None),
+    (f"https://evil.com/watch?v={ID}", None)])
+def test_video_id(url, want):
+    assert core.video_id(url) == want
+
+
+def test_settings_persist(app, tmp_path):
+    assert call(app, "api/settings", {"pick": True})[0] == 400
+    app.pick_folder = lambda current: str(tmp_path / "Yeni klasör")
+    assert call(app, "api/settings", {"pick": True, "detect": False})[0] == 200
+    app.pick_folder = lambda current: None
+    call(app, "api/settings", {"pick": True})
+    from server import Settings
+    assert Settings(tmp_path / "ayar" / "a.json").data() == {"folder": str(tmp_path / "Yeni klasör"), "detect": False}
