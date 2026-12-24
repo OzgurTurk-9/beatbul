@@ -1,4 +1,6 @@
-İlk kurulum dosyalı sürüm. Tek setup hem Windows uygulamasını hem FL Studio eklentisini (VST3) kurar.
+**0.5.1:** Kurulumdan sonra çıkan "güvenilmeyen bir bağlama noktası" (448) hatası düzeltildi. Setup, parçalar hazırlanamazsa artık bunu söylüyor.
+
+Tek setup hem Windows uygulamasını hem FL Studio eklentisini (VST3) kurar.
 
 **Kurulum**
 

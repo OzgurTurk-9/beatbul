@@ -44,8 +44,6 @@ Name: "{autoprograms}\Beat İndirici"; Filename: "{app}\Baslat.bat"; IconFilenam
 Name: "{autodesktop}\Beat İndirici"; Filename: "{app}\Baslat.bat"; IconFilename: "{app}\beat.ico"; Tasks: masaustu
 
 [Run]
-; Parçalar yönetici hesabına değil, kurulumu başlatan kullanıcıya iner.
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\baslat.ps1"" -SadeceKur"; StatusMsg: "Gerekli parçalar indiriliyor, birkaç dakika sürebilir..."; Flags: runasoriginaluser runhidden waituntilterminated
 Filename: "{app}\Baslat.bat"; Description: "Beat İndirici'yi aç"; Flags: runasoriginaluser postinstall nowait skipifsilent shellexec
 
 [UninstallDelete]
@@ -55,3 +53,18 @@ Type: filesandordirs; Name: "{localappdata}\BeatIndirici\python"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\cache"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\uygulama"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\eklenti-tarayici"
+
+[Code]
+{ Parçalar yönetici hesabına değil, kurulumu başlatan kullanıcıya iner. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep <> ssPostInstall then
+    exit;
+  WizardForm.StatusLabel.Caption := 'Gerekli parçalar indiriliyor, birkaç dakika sürebilir...';
+  if not ExecAsOriginalUser('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\baslat.ps1') + '" -SadeceKur',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    SuppressibleMsgBox('Dosyalar kuruldu ama gerekli parçalar hazırlanamadı. İnternetin açık, FL Studio kapalıyken Başlat menüsünden ' +
+      'Beat İndirici''yi aç; hatanın nedeni orada yazar.', mbError, MB_OK, IDOK);
+end;

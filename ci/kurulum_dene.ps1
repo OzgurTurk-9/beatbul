@@ -11,4 +11,21 @@ foreach ($f in "$root\uygulama\sunucu.py", "$root\uygulama\ui\index.html", "$roo
 }
 & "$root\venv\Scripts\python.exe" -c 'import webview, numpy, yt_dlp, imageio_ffmpeg, keysh'
 if ($LASTEXITCODE) { throw 'Python parcalari eksik.' }
+function Test-Home {
+    $line = Select-String -Path "$root\venv\pyvenv.cfg" -Pattern '^home\s*=\s*(.+)$'
+    $dir = Get-Item $line.Matches[0].Groups[1].Value
+    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Python bir baglanti noktasindan calisiyor: $dir" }
+}
+Test-Home
+# 0.5.0 ve oncesinin kurdugu ortam yenilenmeli.
+$env:UV_PYTHON_INSTALL_DIR = "$root\python"
+Remove-Item -Recurse -Force "$root\venv"
+& "$root\uv.exe" venv --quiet --python 3.13 --managed-python "$root\venv"
+try { Test-Home; $old = $false } catch { $old = $true }
+"Eski ortam baglanti noktasi kullaniyor: $old"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\Beat Indirici\baslat.ps1" -SadeceKur
+if ($LASTEXITCODE) { throw 'Eski kurulum yenilenemedi.' }
+Test-Home
+& "$root\venv\Scripts\python.exe" -c 'import webview, numpy, yt_dlp, imageio_ffmpeg, keysh'
+if ($LASTEXITCODE) { throw 'Yenilenen ortam eksik.' }
 'Kurulum tamam.'

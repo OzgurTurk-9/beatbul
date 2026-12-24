@@ -29,9 +29,27 @@ if (-not (Test-Path $uv)) {
     Remove-Item $zip, "$zip.sha256"
 }
 
-if (-not (Test-Path $python)) {
-    & $uv venv --quiet --clear --python 3.13 --managed-python (Join-Path $root 'venv')
-    if ($LASTEXITCODE) { throw 'Python kurulamadi.' }
+# uv reaches Python through a folder junction. Windows refuses to follow it in some programs, such as
+# those started by an installer (error 448), so build the environment from the real folder instead.
+function Find-Python {
+    Get-ChildItem (Join-Path $root 'python') -Directory -Filter 'cpython-3.13.*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'python.exe' } | Where-Object { Test-Path $_ } | Select-Object -Last 1
+}
+$config = Join-Path $root 'venv\pyvenv.cfg'
+$ready = (Test-Path $python) -and (Test-Path $config) -and
+    ((Get-Content $config -Raw) -match '(?m)^home\s*=.*\\cpython-3\.13\.\d+-')
+if (-not $ready) {
+    Write-Host 'Python hazirlaniyor...'
+    if (-not (Find-Python)) { & $uv python install --quiet --no-bin 3.13 }
+    $base = Find-Python
+    if (-not $base) { throw 'Python kurulamadi. Internet baglantini kontrol edip tekrar dene.' }
+    $venv = Join-Path $root 'venv'
+    if (Test-Path $venv) {
+        try { Remove-Item $venv -Recurse -Force }
+        catch { throw 'Eski kurulum kullaniliyor. FL Studio ve Beat Indirici kapaliyken tekrar dene.' }
+    }
+    & $base -m venv --without-pip $venv
+    if ($LASTEXITCODE) { throw 'Python ortami olusturulamadi.' }
 }
 
 # YouTube changes often, so look for a newer yt-dlp at every start.
@@ -39,7 +57,7 @@ Write-Host 'Guncellemeler kontrol ediliyor...'
 & $uv pip install --quiet --upgrade --python $python -r (Join-Path $PSScriptRoot 'requirements.txt')
 if ($LASTEXITCODE) {
     & $python -c 'import imageio_ffmpeg, numpy, webview, yt_dlp'
-    if ($LASTEXITCODE) { throw 'Gerekli parcalar indirilemedi. Internet baglantini kontrol edip tekrar dene.' }
+    if ($LASTEXITCODE) { throw 'Gerekli parcalar kurulamadi. Nedeni yukarida yaziyor.' }
     Write-Host 'Guncelleme yapilamadi, mevcut surumle devam ediliyor.'
 }
 
