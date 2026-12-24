@@ -37,3 +37,15 @@ target_link_libraries(BeatIndirici
 if(MSVC)
     target_compile_options(BeatIndirici PUBLIC /MP)
 endif()
+if(WIN32)
+    target_link_libraries(BeatIndirici PRIVATE comctl32)
+endif()
+
+# Eklentiyi FL Studio gibi yükleyip penceresini açıp kapatan deneme programı.
+juce_add_gui_app(PencereDene PRODUCT_NAME "Pencere Dene")
+target_sources(PencereDene PRIVATE Deneme/Main.cpp)
+target_compile_definitions(PencereDene PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(PencereDene PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+if(MSVC)
+    target_compile_options(PencereDene PRIVATE /MP)
+endif()

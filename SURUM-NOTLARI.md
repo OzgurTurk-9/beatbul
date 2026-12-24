@@ -1,8 +1,8 @@
-**0.6.0**
+**0.7.0**
 
-- Beat'ler artık YouTube'un kendi oynatıcısıyla çalıyor. 403 hatası veren eski dinleme yöntemi kaldırıldı.
-- Kanallarım bölümünde doğrudan Google hesabınla oturum açabilirsin. JSON dosyası gerekmiyor.
-- 0.5.0'da kurulumdan sonra çıkan "güvenilmeyen bir bağlama noktası" (448) hatası düzeltildi.
+- Beat çalarken bölümleri (giriş, nakarat, çıkış...) otomatik bulunur. Çubuktaki bir bölüme basınca o kısım döner, yeniden basınca döngü kapanır.
+- FL Studio eklentisinin penceresi kapanıp açılınca sayfa yenilenmez, kaldığın yerde durur.
+- İndirilenler, önceki açılışlarda indirdiklerini ve klasörde duran beat'leri de gösterir.
 
 Tek setup hem Windows uygulamasını hem FL Studio eklentisini (VST3) kurar.
 

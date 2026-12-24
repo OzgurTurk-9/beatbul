@@ -4,7 +4,10 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #if JUCE_WINDOWS
-extern "C" __declspec (dllimport) unsigned long __stdcall GetCurrentProcessId();
+ #define NOMINMAX
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+ #include <commctrl.h>
 #else
  #include <unistd.h>
 #endif
@@ -109,6 +112,120 @@ public:
 private:
     String homeUrl;
 };
+
+// Sayfayı eklenti penceresinden uzun yaşatır. Pencere kapanınca sayfa gizli bir pencereye taşınır, açılınca geri gelir;
+// böylece arama, liste ve oynatıcı yerinde kalır.
+class PageHost
+{
+public:
+    // window: eklentinin o anki penceresi. DPI ayarı farklı pencereler birbirine takılamadığı için ona göre kurulur.
+    PageHost (void* window, const WebBrowserComponent::Options& options, const String& address)
+        : url (address), browser (options, address)
+    {
+       #if JUCE_WINDOWS
+        const auto before = SetThreadDpiAwarenessContext (GetWindowDpiAwarenessContext ((HWND) window));
+        parking = CreateWindowExW (WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
+        frame.addToDesktop (0, parking);
+        SetThreadDpiAwarenessContext (before);
+       #else
+        ignoreUnused (window);
+       #endif
+        frame.browser = &browser;
+        frame.addAndMakeVisible (browser);
+    }
+
+    ~PageHost()
+    {
+        detach();
+       #if JUCE_WINDOWS
+        frame.removeFromDesktop();
+        DestroyWindow (parking);
+       #endif
+    }
+
+    bool attach (Component& editor)
+    {
+        detach();
+       #if JUCE_WINDOWS
+        auto* window = (HWND) editor.getPeer()->getNativeHandle();
+        if (SetParent (handle(), window) == nullptr)
+            return false;
+        owner = window;
+        // Pencere yok edilirken içindekiler de yok olur; sayfayı ondan hemen önce kurtar.
+        SetWindowSubclass (owner, watch, (UINT_PTR) this, (DWORD_PTR) this);
+       #else
+        editor.addAndMakeVisible (frame);
+       #endif
+        fit (editor);
+        frame.setVisible (true);
+        if (! loaded)
+        {
+            loaded = true;
+            browser.goToURL (url);
+        }
+        return true;
+    }
+
+    void detach()
+    {
+       #if JUCE_WINDOWS
+        if (owner == nullptr)
+            return;
+        RemoveWindowSubclass (owner, watch, (UINT_PTR) this);
+        owner = nullptr;
+        frame.setVisible (false);
+        SetParent (handle(), parking);
+       #else
+        if (auto* parent = frame.getParentComponent())
+            parent->removeChildComponent (&frame);
+       #endif
+    }
+
+    void fit (Component& editor)
+    {
+       #if JUCE_WINDOWS
+        auto* peer = editor.getPeer();
+        if (owner == nullptr || peer == nullptr)
+            return;
+        const auto area = (peer->getAreaCoveredBy (editor).toDouble() * peer->getPlatformScaleFactor()).toNearestInt();
+        SetWindowPos (handle(), HWND_TOP, area.getX(), area.getY(), area.getWidth(), area.getHeight(), SWP_NOACTIVATE);
+       #else
+        frame.setBounds (editor.getLocalBounds());
+       #endif
+    }
+
+    const String url;
+
+private:
+    struct Frame final : public Component
+    {
+        Frame() { setOpaque (true); }
+        void paint (Graphics& g) override { g.fillAll (background); }
+        void resized() override
+        {
+            if (browser != nullptr)
+                browser->setBounds (getLocalBounds());
+        }
+        Component* browser = nullptr;
+    };
+
+   #if JUCE_WINDOWS
+    HWND handle() const { return (HWND) frame.getPeer()->getNativeHandle(); }
+
+    static LRESULT CALLBACK watch (HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR self)
+    {
+        if (message == WM_DESTROY)
+            reinterpret_cast<PageHost*> (self)->detach();
+        return DefSubclassProc (window, message, w, l);
+    }
+
+    HWND parking = nullptr, owner = nullptr;
+   #endif
+
+    Frame frame;
+    Browser browser;
+    bool loaded = false;
+};
 }
 
 class BeatProcessor final : public AudioProcessor
@@ -132,12 +249,16 @@ public:
     void setStateInformation (const void*, int) override {}
     bool hasEditor() const override { return true; }
     AudioProcessorEditor* createEditor() override;
+
+    // İlk pencereyle başlar; FL Studio eklentileri tararken sunucu açılmasın.
+    std::unique_ptr<SharedResourcePointer<Backend>> backend;
+    std::unique_ptr<PageHost> page;  // eklenti penceresi kapansa da kalır
 };
 
 class BeatEditor final : public AudioProcessorEditor, private Timer
 {
 public:
-    explicit BeatEditor (BeatProcessor& p) : AudioProcessorEditor (p)
+    explicit BeatEditor (BeatProcessor& p) : AudioProcessorEditor (p), beat (p)
     {
         status.setText (text ("Açılıyor…"), dontSendNotification);
         status.setJustificationType (Justification::centred);
@@ -146,8 +267,16 @@ public:
         setResizable (true, true);
         setResizeLimits (720, 480, 2400, 1600);
         setSize (1100, 720);
-        backend->restartIfStopped();
-        startTimer (100);
+        if (beat.backend == nullptr)
+            beat.backend = std::make_unique<SharedResourcePointer<Backend>>();
+        backend().restartIfStopped();
+        startTimer (50);
+    }
+
+    ~BeatEditor() override
+    {
+        if (beat.page != nullptr)
+            beat.page->detach();
     }
 
     void paint (Graphics& g) override { g.fillAll (background); }
@@ -155,27 +284,45 @@ public:
     void resized() override
     {
         status.setBounds (getLocalBounds().reduced (40));
-        if (browser != nullptr)
-            browser->setBounds (getLocalBounds());
+        if (attached)
+            beat.page->fit (*this);
+    }
+
+    void parentHierarchyChanged() override
+    {
+        if (beat.page != nullptr)
+            timerCallback();  // sayfa hazırsa bekletmeden göster
     }
 
 private:
+    Backend& backend() { return beat.backend->get(); }
+
     void timerCallback() override
     {
-        if (const auto address = backend->getAddress(); address.isNotEmpty())
+        if (attached || getPeer() == nullptr)
+            return;
+        if (const auto address = backend().getAddress(); address.isNotEmpty())
         {
             stopTimer();
-            open (address);
+            show (address);
         }
-        else if (const auto problem = backend->getProblem(); problem.isNotEmpty())
+        else if (const auto problem = backend().getProblem(); problem.isNotEmpty())
         {
             stopTimer();
             status.setText (problem, dontSendNotification);
         }
     }
 
-    void open (const String& address)
+    void show (const String& address)
     {
+        // Sunucu yeniden başladıysa eski sayfa artık çalışmaz.
+        if (beat.page != nullptr && beat.page->url == address && beat.page->attach (*this))
+        {
+            attached = true;
+            return;
+        }
+        beat.page.reset();
+
         const auto options = WebBrowserComponent::Options{}
             .withBackend (WebBrowserComponent::Options::Backend::webview2)
             .withWinWebView2Options (WebBrowserComponent::Options::WinWebView2{}
@@ -184,7 +331,7 @@ private:
                 .withStatusBarDisabled())
             .withKeepPageLoadedWhenBrowserIsHidden()
             .withNativeIntegrationEnabled()
-            .withEventListener ("surukle", [this] (const var& event) { drag (event["path"].toString()); });
+            .withEventListener ("surukle", [] (const var& event) { drag (event["path"].toString()); });
 
        #if JUCE_WINDOWS
         if (! WebBrowserComponent::areOptionsSupported (options))
@@ -194,24 +341,22 @@ private:
         }
        #endif
 
-        browser = std::make_unique<Browser> (options, address);
-        addAndMakeVisible (*browser);
-        browser->setBounds (getLocalBounds());
-        browser->goToURL (address);
+        beat.page = std::make_unique<PageHost> (getPeer()->getNativeHandle(), options, address);
+        attached = beat.page->attach (*this);
     }
 
-    void drag (const String& path)
+    static void drag (const String& path)
     {
         if (! File::isAbsolutePath (path))
             return;
         const File file (path);
         if (file.existsAsFile() && file.hasFileExtension ("wav;mp3"))
-            DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+            DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false);
     }
 
-    SharedResourcePointer<Backend> backend;
+    BeatProcessor& beat;
     Label status;
-    std::unique_ptr<Browser> browser;
+    bool attached = false;
 };
 
 AudioProcessorEditor* BeatProcessor::createEditor() { return new BeatEditor (*this); }

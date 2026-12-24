@@ -92,10 +92,10 @@ def keysh_key(source: Path) -> str | None:
         return None
 
 
-def _decode(source: Path) -> np.ndarray:
+def _decode(source: Path, seconds: int = SECONDS) -> np.ndarray:
     raw = subprocess.run(
         [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(source), "-map", "0:a:0",
-         "-t", str(SECONDS), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+         "-t", str(seconds), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
         capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     return np.frombuffer(raw, dtype="<f4")
 

@@ -53,6 +53,9 @@ jobs:
           $p = Start-Process pluginval\pluginval.exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput pv.txt -ArgumentList '--strictness-level 5 --timeout-ms 120000 --validate "C:\Program Files\Common Files\VST3\Beat Indirici.vst3"'
           Get-Content pv.txt | Select-Object -Last 60
           exit $p.ExitCode
+      - name: Eklenti penceresini açıp kapat
+        shell: powershell
+        run: .\ci\pencere_ac_kapa.ps1 (Get-Item "build\PencereDene_artefacts\Release\Pencere Dene.exe").FullName "C:\Program Files\Common Files\VST3\Beat Indirici.vst3"
       - name: Ekran görüntüsü al
         shell: powershell
         run: .\ci\ekran.ps1 "build\BeatIndirici_artefacts\Release\Standalone\Beat Indirici.exe" "$pwd\ekran.png"

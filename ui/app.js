@@ -244,6 +244,7 @@ const YOUTUBE = "https://www.youtube.com";
 let frame = $("frame");
 let player = { time: 0, length: 0, playing: false, ready: false, failed: 0 };
 let seeking = false, hello = 0;
+let loop = null, loopTimer = 0, sectionsTimer = 0, jump = null;
 
 function icon(path) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -284,6 +285,66 @@ function listen(video) {
   position();
   updateButtons();
   markCurrent();
+  setLoop(null);
+  jump = null;
+  findSections(video);
+}
+
+/* Bölümler: birine basınca o kısım döner, yeniden basınca döngü kapanır */
+function findSections(video) {
+  clearTimeout(sectionsTimer);
+  sectionNote("");
+  // Listede hızlıca gezerken her beat için analiz başlatma.
+  sectionsTimer = setTimeout(async () => {
+    sectionNote("Bölümler aranıyor…");
+    try {
+      const data = await api(`/api/sections?id=${video.id}`);
+      if (current === video) showSections(data.sections);
+    } catch (error) {
+      if (current === video) sectionNote("Bölümler bulunamadı", error.message);
+    }
+  }, 2500);
+}
+
+function sectionNote(text, title = "") {
+  $("sections").replaceChildren(...(text ? [el("span", "", text)] : []));
+  $("sections").title = title;
+}
+
+function showSections(sections) {
+  if (!sections.length) return sectionNote("Bu beat'te belirgin bölüm yok");
+  const end = sections.at(-1).end;
+  $("sections").title = "";
+  $("sections").replaceChildren(...sections.map((section) => {
+    const button = el("button", section.name === "Nakarat" ? "hook" : `g${section.group % 5}`, section.name);
+    button.style.left = `${(section.start / end) * 100}%`;
+    button.style.width = `${((section.end - section.start) / end) * 100}%`;
+    button.title = `${section.name}, ${time(section.start)}–${time(section.end)}: döngüye al`;
+    button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", () => {
+      if (loop?.button === button) return setLoop(null);
+      setLoop({ start: section.start, end: section.end, button });
+      seekTo(section.start);
+      if (!player.playing) command("playVideo");
+    });
+    return button;
+  }));
+}
+
+function setLoop(next) {
+  loop?.button.setAttribute("aria-pressed", "false");
+  loop = next;
+  loop?.button.setAttribute("aria-pressed", "true");
+  planLoop();
+}
+
+// Oynatıcı konumu seyrek bildirir; başa dönüş anı bu yüzden ayrıca zamanlanır.
+function planLoop() {
+  clearTimeout(loopTimer);
+  if (!loop || !player.playing) return;
+  // Video biterse YouTube öneri ekranını açar; son bölümde ondan az önce dön.
+  const end = player.length ? Math.min(loop.end, player.length - 0.4) : loop.end;
+  loopTimer = setTimeout(() => { if (loop && player.playing) seekTo(loop.start); }, Math.max(0, end - player.time) * 1000);
 }
 
 addEventListener("message", (event) => {
@@ -299,8 +360,10 @@ addEventListener("message", (event) => {
   if (data.event === "onError") return failed(Number(data.info));
   const info = data.event === "onStateChange" ? { playerState: data.info } : data.info;
   if (!info || typeof info !== "object") return;
-  if (Number.isFinite(info.currentTime)) player.time = info.currentTime;
   if (info.duration > 0) player.length = info.duration;
+  // Sarmadan sonra bir süre eski konum gelebilir.
+  if (jump && (performance.now() > jump.until || Math.abs(info.currentTime - jump.to) < 1.5)) jump = null;
+  if (Number.isFinite(info.currentTime) && !jump) { player.time = info.currentTime; planLoop(); }
   if (Number.isFinite(info.playerState)) stateChanged(info.playerState);
   position();
 });
@@ -308,8 +371,9 @@ addEventListener("message", (event) => {
 function stateChanged(state) {
   $("player").classList.toggle("loading", state === 3);
   const playing = state === 1 || state === 3;
+  if (state === 0 && loop) { seekTo(loop.start); command("playVideo"); return; }
   if (state === 0 && player.playing) { player.playing = false; skip(1); return; }
-  if (playing !== player.playing) { player.playing = playing; markCurrent(); }
+  if (playing !== player.playing) { player.playing = playing; markCurrent(); planLoop(); }
 }
 
 function failed(code) {
@@ -332,11 +396,16 @@ function toggle() {
 function seekTo(seconds) {
   player.time = Math.max(0, Math.min(seconds, player.length || seconds));
   command("seekTo", player.time, true);
+  jump = { to: player.time, until: performance.now() + 1500 };
+  if (loop && (player.time < loop.start - 0.5 || player.time >= loop.end)) setLoop(null);  // döngüden elle çıkıldı
+  planLoop();
   position();
 }
 
 function closePlayer() {
   clearInterval(hello);
+  clearTimeout(sectionsTimer);
+  setLoop(null);
   const empty = frame.cloneNode();
   empty.removeAttribute("src");
   frame.replaceWith(empty);
@@ -498,6 +567,8 @@ async function settings(change) {
 /* FL Studio'ya sürükleme: işi eklenti yapar, sayfa yalnızca hangi dosya olduğunu söyler */
 if (plugin) {
   document.body.classList.add("plugin");
+  // Eklenti penceresi kapanınca sayfa açık kalır ama ses arkada çalmaya devam etmesin.
+  document.addEventListener("visibilitychange", () => { if (document.hidden && player.playing) command("pauseVideo"); });
   let grabbed = null;
   document.addEventListener("pointerdown", (event) => {
     const node = event.button === 0 && event.target.closest("[data-path]");

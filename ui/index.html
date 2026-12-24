@@ -85,7 +85,7 @@
       <button id="play" type="button" aria-label="Çal"><svg viewBox="0 0 24 24"><path id="play-icon" d="M7 4v16l13-8z"/></svg></button>
       <button id="next" type="button" aria-label="Sonraki"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
     </div>
-    <div class="seek"><span id="at">0:00</span><input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Konum"><span id="length">0:00</span></div>
+    <div class="seek"><span id="at">0:00</span><div class="track"><div id="sections" role="group" aria-label="Bölümler"></div><input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Konum"></div><span id="length">0:00</span></div>
   </div>
   <div class="extras">
     <input id="volume" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Ses seviyesi">

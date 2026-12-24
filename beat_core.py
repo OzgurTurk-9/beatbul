@@ -219,6 +219,24 @@ def _download(url, formats, folder, progress, detect=False) -> Beat:
         return Beat(title, channel, info.get("duration"), files, analysis)
 
 
+def fetch_for_sections(video: str, folder: Path, limit: int) -> tuple[dict, Path | None]:
+    """Videonun bilgileri ve bölüm aramaya yetecek küçük boy sesi. Videoda bölüm işaretleri varsa ses inmez."""
+    def skip(info, *, incomplete=False):
+        if info.get("live_status") in ("is_live", "is_upcoming"):
+            return "canlı"
+        if len(info.get("chapters") or []) > 1:
+            return "bölümler hazır"
+        return "uzun" if (info.get("duration") or 0) > limit else None
+
+    options = {
+        "format": "bestaudio[abr<=80]/worstaudio/worst", "outtmpl": os.path.join(folder, "source.%(ext)s"),
+        "noplaylist": True, "match_filter": skip, "quiet": True, "no_warnings": True, "noprogress": True,
+        "logger": _Silent(), "js_runtimes": _js_runtimes(),
+    }
+    info = _extract(f"https://www.youtube.com/watch?v={video}", options, download=True, failure="Bölümler bulunamadı") or {}
+    return info, next((p for p in folder.glob("source.*") if p.suffix != ".part"), None)
+
+
 class _Silent:
     def debug(self, msg): pass
     info = warning = error = debug

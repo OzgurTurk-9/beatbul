@@ -38,8 +38,10 @@ def test_queue(app, monkeypatch, tmp_path):
         progress(0.5); time.sleep(0.1)
         if formats == ["mp3"]:
             raise core.BeatError("olmadı")
+        folder.mkdir(exist_ok=True); (folder / "t.wav").write_bytes(b"x")
         return core.Beat("t", "c", 1, [folder / "t.wav"], Analysis(140, "F#m", True))
     monkeypatch.setattr(core, "download", fake)
+    app.settings.folder = tmp_path / "beatler"
     first = call(app, "api/download", {"id": ID, "title": "t", "format": "wav"})[1]
     assert call(app, "api/download", {"id": ID, "title": "t", "format": "wav"})[1]["id"] == first["id"]
     call(app, "api/download", {"id": ID, "title": "t", "format": "mp3"})
@@ -47,6 +49,18 @@ def test_queue(app, monkeypatch, tmp_path):
     mp3, wav = call(app, "api/jobs")[1]
     assert wav["info"] == "140 BPM · F#m (tahmini)"
     assert (wav["state"], mp3["state"], mp3["error"]) == ("done", "failed", "olmadı")
+    assert app.jobs.path(wav["id"]) == tmp_path / "beatler" / "t.wav" and app.jobs.path("/etc/passwd") is None
+
+    # Uygulama yeniden açılınca: kayıtlı indirme, elle konan dosya ve silinen dosya
+    (tmp_path / "beatler" / "Eski - 92 BPM.mp3").write_bytes(b"x")
+    (tmp_path / "beatler" / "not.txt").write_bytes(b"x")
+    again = Server(tmp_path / "ayar" / "a.json")
+    again.settings.folder = tmp_path / "beatler"
+    listed = {(j["title"], j["format"], j["video"], j["state"]) for j in again.jobs.list()}
+    assert listed == {("t", "wav", ID, "done"), ("Eski - 92 BPM", "mp3", "", "done")}
+    (tmp_path / "beatler" / "t.wav").unlink()
+    assert [j["title"] for j in again.jobs.list()] == ["Eski - 92 BPM"]
+    again.jobs.close(); again.server_close()
 
 
 def test_search_mapping(monkeypatch):
