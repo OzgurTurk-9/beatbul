@@ -132,39 +132,57 @@ class Channels:
 
     # Yeni videolar
 
-    def feed(self, fresh: bool = False) -> dict:
+    def feed(self, fresh: bool = False, popular: bool = False, only: str | None = None) -> dict:
+        """En yeni ya da en çok izlenen videolar. only verilirse yalnızca o kanal, popülerde daha uzun listeyle."""
         with self._lock:
-            channels = dict(self._channels)
+            channels = {c: title for c, title in self._channels.items() if only in (None, c)}
         now = time.monotonic()
-        wanted = [c for c in channels if fresh or c not in self._feeds or now - self._feeds[c][0] > FEED_KEEP]
+        deep = popular and only is not None
+        keys = {c: (c, popular, deep) for c in channels}
+        wanted = [c for c, key in keys.items() if fresh or key not in self._feeds or now - self._feeds[key][0] > FEED_KEEP]
+        fetch = (lambda c: _popular(c, deep)) if popular else _videos
         failed = 0
         with ThreadPoolExecutor(12) as pool:
-            for channel, videos in zip(wanted, pool.map(_videos, wanted)):
+            for channel, videos in zip(wanted, pool.map(fetch, wanted)):
                 if videos is None:
                     failed += 1  # varsa eski liste gösterilmeye devam eder
                 else:
-                    self._feeds[channel] = (now, videos)
+                    self._feeds[keys[channel]] = (now, videos)
         videos = [{**v, "channel": channels[c], "channel_id": c}
-                  for c in channels for v in self._feeds.get(c, (0, []))[1]]
-        videos.sort(key=lambda v: v["published"] or 0, reverse=True)
+                  for c in channels for v in self._feeds.get(keys[c], (0, []))[1]]
+        videos.sort(key=lambda v: v["views" if popular else "published"] or 0, reverse=True)
         return {"videos": videos, "failed": failed}
 
 
 def _videos(channel: str) -> list[dict] | None:
+    # YouTube'un RSS sunucusu sık sık kapanıyor; o zaman kanal sayfası okunur.
+    return _rss("UULF", channel) or _page(f"https://www.youtube.com/channel/{channel}/videos", 15)
+
+
+def _popular(channel: str, deep: bool) -> list[dict] | None:
+    """Kanalın kendi "Popüler" sıralaması; YouTube bunu UULP ile başlayan listede tutar."""
+    return (None if deep else _rss("UULP", channel)) or _page(f"https://www.youtube.com/playlist?list=UULP{channel[2:]}", 60 if deep else 15)
+
+
+def _rss(kind: str, channel: str) -> list[dict] | None:
     try:
-        return parse_feed(_get(f"https://www.youtube.com/feeds/videos.xml?playlist_id=UULF{channel[2:]}"))
+        return parse_feed(_get(f"https://www.youtube.com/feeds/videos.xml?playlist_id={kind}{channel[2:]}"))
     except (OSError, ET.ParseError):
-        pass  # YouTube'un RSS sunucusu sık sık kapanıyor; kanal sayfasını dene
+        return None
+
+
+def _page(url: str, count: int) -> list[dict] | None:
     try:
-        info = core._extract(f"https://www.youtube.com/channel/{channel}/videos", {
-            "extract_flat": True, "playlist_items": "1:15", "quiet": True, "no_warnings": True,
+        info = core._extract(url, {
+            "extract_flat": True, "playlist_items": f"1:{count}", "quiet": True, "no_warnings": True,
             "extractor_args": {"youtubetab": {"approximate_date": [""]}},
             "logger": core._Silent(), "js_runtimes": core._js_runtimes()}, download=False, failure="")
-        return [_video(e["id"], e.get("title"), e.get("timestamp"), e.get("view_count"), e.get("duration"),
-                       e.get("description") or "")
-                for e in info.get("entries") or [] if e and core.is_video_id(e.get("id"))]
-    except core.BeatError:
-        return None
+    except core.BeatError as exc:
+        # Hiç uzun videosu olmayan kanalın listesi de yoktur; bu bir arıza değil.
+        return [] if "does not exist" in str(exc) else None
+    return [_video(e["id"], e.get("title"), e.get("timestamp"), e.get("view_count"), e.get("duration"),
+                   e.get("description") or "")
+            for e in info.get("entries") or [] if e and core.is_video_id(e.get("id"))]
 
 
 def parse_feed(xml: bytes) -> list[dict]:

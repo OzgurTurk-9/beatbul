@@ -4,7 +4,7 @@ const token = document.querySelector('meta[name="token"]').content;
 const GENRES = ["trap", "drill", "boom bap", "arabesk rap", "melodik", "R&B", "lo-fi", "jersey club", "afrobeat", "dark"];
 const STEP = 48;
 
-let tab = "discover", viewNo = 0;
+let tab = "discover", viewNo = 0, feedNo = 0;
 let query = "", page = 0, found = [];
 let channels = { channels: [], session: false, login: {} }, feed = [], feedLoaded = false, feedShown = STEP, feedFailed = 0, managing = false;
 const plugin = window.__JUCE__?.backend;  // yalnızca FL Studio eklentisinde var
@@ -97,10 +97,11 @@ function openTab(name) {
   if (name === "discover") {
     $("channel-bar").hidden = $("connect").hidden = true;
     $("start").hidden = !!query;
+    $("search-bar").hidden = !query || query.includes("://");
     show(found);
     $("more").hidden = !query || !found.length || query.includes("://");
   } else {
-    $("start").hidden = true;
+    $("start").hidden = $("search-bar").hidden = true;
     renderChannels();
     if (channels.channels.length && !feedLoaded) loadFeed();
   }
@@ -119,14 +120,14 @@ async function search(text, next = false) {
   const wanted = next ? page + 1 : 0;
   busyMore(next);
   try {
-    const videos = await api(`/api/search?page=${wanted}&q=${encodeURIComponent(query)}`);
+    const videos = await api(`/api/search?page=${wanted}&` + new URLSearchParams({ q: query, sort: $("sort").value, period: $("period").value }));
     if (no !== viewNo) return;
     page = wanted;
     const known = new Set(found.map((v) => v.id));
     const fresh = videos.filter((v) => !known.has(v.id));
     found = [...found, ...fresh];
     show(found);
-    message(found.length ? "" : "Sonuç bulunamadı. Başka kelimelerle dene.");
+    message(found.length ? "" : $("period").value ? "Bu tarih aralığında sonuç yok. Daha geniş bir aralık seç." : "Sonuç bulunamadı. Başka kelimelerle dene.");
     $("more").hidden = !fresh.length || query.includes("://");
   } catch (error) {
     if (no === viewNo) message(error.message, true);
@@ -177,18 +178,29 @@ function renderFeed() {
 }
 
 async function loadFeed(fresh = false) {
-  const no = ++viewNo;
+  const no = ++feedNo, view = ++viewNo;
+  const popular = $("channel-sort").value === "popular";
+  const wanted = new URLSearchParams({ ...(fresh && { fresh: 1 }), ...(popular && { popular: 1, channel: $("channel").value }) });
   if (!feedLoaded) message("Kanalların videoları getiriliyor…");
   $("refresh").disabled = true;
   try {
-    const data = await api("/api/feed" + (fresh ? "?fresh=1" : ""));
+    const data = await api(`/api/feed?${wanted}`);
+    if (no !== feedNo) return;
     feed = data.videos;
     feedFailed = data.failed;
     feedLoaded = true;
     if (tab === "channels" && !managing) renderFeed();
   } catch (error) {
-    if (no === viewNo) message(error.message, true);
-  } finally { $("refresh").disabled = false; }
+    if (no === feedNo && view === viewNo) message(error.message, true);
+  } finally { if (no === feedNo) $("refresh").disabled = false; }
+}
+
+function reloadFeed() {
+  feedLoaded = false;
+  feedShown = STEP;
+  show([]);
+  $("more").hidden = true;
+  loadFeed();
 }
 
 async function changeChannels(change, status) {
@@ -214,7 +226,8 @@ async function openChannel(id, title) {
   openTab("channels");
   $("channel").value = id;
   $("only-beats").checked = false;
-  if (feedLoaded) renderFeed();
+  if ($("channel-sort").value === "popular") reloadFeed();
+  else if (feedLoaded) renderFeed();
 }
 
 async function logIn() {
@@ -598,7 +611,14 @@ $("more").addEventListener("click", () => {
   feedShown += STEP;
   renderFeed();
 });
-$("channel").addEventListener("change", () => { feedShown = STEP; if (managing) { managing = false; renderChannels(); } else renderFeed(); });
+$("channel").addEventListener("change", () => {
+  feedShown = STEP;
+  if (managing) { managing = false; renderChannels(); } else renderFeed();
+  // Tek kanalın en çok izlenenleri ayrıca, daha uzun bir listeyle istenir.
+  if ($("channel-sort").value === "popular") reloadFeed();
+});
+$("channel-sort").addEventListener("change", () => { if (managing) { managing = false; renderChannels(); } reloadFeed(); });
+for (const id of ["sort", "period"]) $(id).addEventListener("change", () => search(query));
 $("only-beats").addEventListener("change", () => { feedShown = STEP; if (!managing) renderFeed(); });
 $("refresh").addEventListener("click", () => loadFeed(true));
 $("manage").addEventListener("click", () => { managing = !managing; renderChannels(); if (!managing && !feedLoaded) loadFeed(); });

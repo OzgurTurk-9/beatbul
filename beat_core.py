@@ -4,15 +4,18 @@ Arayüz (2. adım) da bu modülü kullanacak; burada ekrana yazdırma yoktur.
 """
 from __future__ import annotations
 
+import base64
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import imageio_ffmpeg
 import yt_dlp
@@ -26,6 +29,9 @@ FORMATS = {
 }
 SAMPLE_RATE = "44100"
 PAGE_SIZE = 24
+SORTS = ("relevance", "newest", "views")
+# YouTube'un tarih süzgeci: kodu ve gün olarak sınırı. Süzgeç eski videoları da kaçırdığı için sınır ayrıca uygulanır.
+PERIODS = {"": (0, None), "day": (2, 1.1), "week": (3, 7.9), "month": (4, 31.9), "year": (5, 366)}
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{n}{i}" for n in ("COM", "LPT") for i in range(1, 10))}
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -73,22 +79,63 @@ def is_video_id(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", value) is not None
 
 
-def search(query: str, page: int = 0) -> list[dict]:
+def search(query: str, page: int = 0, sort: str = "relevance", period: str = "") -> list[dict]:
     """YouTube araması. Aramaya link yapıştırılırsa yalnızca o video döner."""
     query = query.strip()
     if "://" in query:
         found = video_id(query)
         if not found:
             raise BeatError("Bu link tek bir YouTube videosuna ait değil.")
-        target, first = f"https://www.youtube.com/watch?v={found}", 1
-        if page:
-            return []
-    else:
-        first = page * PAGE_SIZE + 1
-        target = f"ytsearch{first + PAGE_SIZE - 1}:{query}"
+        return [] if page else _videos(f"https://www.youtube.com/watch?v={found}", 1, 1)
+    first = page * PAGE_SIZE + 1
+    if sort == "newest":
+        return _newest(query, period)[first - 1:first - 1 + PAGE_SIZE]
+    videos = _recent(_videos(_results(query, sort, period), first, first + PAGE_SIZE - 1), period)
+    # YouTube'un "popüler" sırası izlenmeye yakın ama tam aynı değil.
+    return sorted(videos, key=lambda v: v["views"] or 0, reverse=True) if sort == "views" else videos
+
+
+def _results(query: str, sort: str, period: str) -> str:
+    """Arama sayfasının adresi. sp: YouTube'un sıralama ve süzgeç kodu; yalnızca videolar, düzeltmesiz arama."""
+    date = PERIODS[period][0]
+    wanted = bytes([8, date] if date else []) + bytes([16, 1])
+    code = bytes([8, 3] if sort == "views" else []) + bytes([18, len(wanted)]) + wanted + bytes([0xF0, 1, 1])
+    return "https://www.youtube.com/results?" + urlencode({"search_query": query, "sp": base64.b64encode(code).decode()})
+
+
+def _recent(videos: list[dict], period: str) -> list[dict]:
+    days = PERIODS[period][1]
+    if not days:
+        return videos
+    return [v for v in videos if v["published"] and time.time() - v["published"] < days * 86400]
+
+
+_newest_kept: dict[tuple, tuple[float, list]] = {}
+
+
+def _newest(query: str, period: str) -> list[dict]:
+    """YouTube 2026 başında aramada tarihe göre sıralamayı kaldırdı: son dönemin sonuçlarını toplayıp kendimiz sıralarız."""
+    kept = _newest_kept.get((query, period))
+    if kept and time.monotonic() - kept[0] < 300:
+        return kept[1]
+    spans = {"": ("day", "week", "month"), "day": ("day",), "week": ("day", "week"), "month": ("day", "week", "month"),
+             "year": ("day", "week", "month", "year")}[period]
+    with ThreadPoolExecutor(len(spans)) as pool:
+        found = list(pool.map(lambda span: _recent(_videos(_results(query, "relevance", span), 1, 60), span), spans))
+    videos = list({v["id"]: v for part in found for v in part}.values())
+    if not videos and not period:  # az aranan konu: son ayda video yok
+        videos = [v for v in _videos(_results(query, "relevance", ""), 1, 60) if v["published"]]
+    videos.sort(key=lambda v: v["published"], reverse=True)
+    if len(_newest_kept) > 30:
+        _newest_kept.clear()
+    _newest_kept[query, period] = (time.monotonic(), videos)
+    return videos
+
+
+def _videos(target: str, first: int, last: int) -> list[dict]:
     options = {
-        "extract_flat": True, "skip_download": True, "noplaylist": True,
-        "playlist_items": f"{first}:{first + PAGE_SIZE - 1}",
+        "extract_flat": True, "skip_download": True, "noplaylist": True, "playlist_items": f"{first}:{last}",
+        "extractor_args": {"youtubetab": {"approximate_date": [""]}},
         "quiet": True, "no_warnings": True, "logger": _Silent(), "js_runtimes": _js_runtimes(),
     }
     info = _extract(target, options, download=False, failure="Arama yapılamadı") or {}
@@ -101,6 +148,7 @@ def search(query: str, page: int = 0) -> list[dict]:
             "channel_id": e.get("channel_id") or "",
             "duration": e.get("duration"),
             "views": e.get("view_count"),
+            "published": e.get("timestamp"),
         }
         for e in entries
         if e and is_video_id(e.get("id")) and e.get("live_status") not in ("is_live", "is_upcoming")

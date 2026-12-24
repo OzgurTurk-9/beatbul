@@ -1,3 +1,8 @@
+**0.8.0**
+
+- Aramada sıralama (önerilen, en yeni, en çok izlenen) ve yüklenme tarihi seçimi.
+- Kanallarım'da en yeni ve en çok izlenen sıralaması.
+
 **0.7.0**
 
 - Beat çalarken bölümleri (giriş, nakarat, çıkış...) otomatik bulunur. Çubuktaki bir bölüme basınca o kısım döner, yeniden basınca döngü kapanır.

@@ -82,3 +82,19 @@ def test_feed_and_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "_extract", down)
     out = c.feed(fresh=True)
     assert out["failed"] == 1 and len(out["videos"]) == 3
+
+
+def test_popular(tmp_path, monkeypatch):
+    c = kanallar.Channels(tmp_path / "k.json"); c.add({C1: "Bir", C2: "Iki"})
+    seen = []
+    monkeypatch.setattr(kanallar, "_rss", lambda kind, channel: None)
+    def page(url, options, **k):
+        seen.append((url[-24:], options["playlist_items"]))
+        if "b" * 22 in url: raise core.BeatError("The playlist does not exist.")
+        return {"entries": [{"id": x * 11, "title": f"{x} beat", "view_count": n} for x, n in (("x", 5), ("y", 90))]}
+    monkeypatch.setattr(core, "_extract", page)
+    out = c.feed(popular=True)
+    assert [v["views"] for v in out["videos"]] == [90, 5] and out["failed"] == 0
+    c.feed(popular=True)
+    assert len(seen) == 2
+    assert len(c.feed(popular=True, only=C1)["videos"]) == 2 and seen[-1] == ("LP" + "a" * 22, "1:60")

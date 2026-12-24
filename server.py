@@ -242,7 +242,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/channels":
             return self._json(self.server.channels.data())
         if url.path == "/api/feed":
-            return self._json(self.server.channels.feed("fresh" in query))
+            only = query.get("channel", [""])[0]
+            return self._json(self.server.channels.feed(
+                "fresh" in query, "popular" in query, only if is_channel_id(only) else None))
         if url.path == "/api/sections":
             video = query.get("id", [""])[0]
             if not core.is_video_id(video):
@@ -255,8 +257,11 @@ class Handler(BaseHTTPRequestHandler):
             text, page = query.get("q", [""])[0], query.get("page", ["0"])[0]
             if not text.strip() or not page.isdecimal():
                 return self._json({"error": "Aranacak bir şey yaz."}, 400)
+            sort, period = query.get("sort", ["relevance"])[0], query.get("period", [""])[0]
+            if sort not in core.SORTS or period not in core.PERIODS:
+                return self._json({"error": "Geçersiz istek."}, 400)
             try:
-                return self._json(core.search(text[:200], min(int(page), 20)))
+                return self._json(core.search(text[:200], min(int(page), 20), sort, period))
             except core.BeatError as exc:
                 return self._json({"error": str(exc)}, 502)
         self._json({"error": "Bulunamadı."}, 404)

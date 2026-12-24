@@ -71,8 +71,27 @@ def test_search_mapping(monkeypatch):
                             {"id": "UCxxxxxxxxxxxxxxxxxxxxxx", "title": "kanal"},
                             {"id": ID, "title": "canlı", "live_status": "is_live"}]}
     monkeypatch.setattr(core, "_extract", fake)
-    assert core.search("x", 1) == [{"id": ID, "title": "A", "channel": "U", "duration": 61.0, "views": 5, "channel_id": ""}]
-    assert seen == {"url": "ytsearch48:x", "items": "25:48"}
+    assert core.search("x", 1) == [{"id": ID, "title": "A", "channel": "U", "duration": 61.0, "views": 5, "published": None, "channel_id": ""}]
+    assert seen == {"url": "https://www.youtube.com/results?search_query=x&sp=EgIQAfABAQ%3D%3D", "items": "25:48"}
+
+
+def test_sorting(app, monkeypatch):
+    now, urls = time.time(), []
+    ages = {"a": 0.5, "b": 3, "c": 200, "d": 20}
+    def fake(url, options, download, failure):
+        urls.append(url)
+        return {"entries": [{"id": k * 11, "title": k, "timestamp": now - d * 86400, "view_count": int(d * 10)} for k, d in ages.items()]}
+    monkeypatch.setattr(core, "_extract", fake)
+    core._newest_kept.clear()
+    names = lambda **k: "".join(v["title"] for v in core.search("x", **k))
+    assert names() == "abcd" and names(sort="views") == "cdba"
+    assert names(sort="views", period="month") == "dba"  # süzgeçten kaçan eski video elenir
+    assert urls[-1].endswith("sp=CAMSBAgEEAHwAQE%3D")
+    assert names(sort="newest") == "abd" and names(sort="newest", period="week") == "ab"
+    count = len(urls)
+    assert names(sort="newest") == "abd" and names(sort="newest", page=1) == "" and len(urls) == count
+    assert call(app, "api/search?q=x&sort=evil")[0] == 400
+    assert [v["title"] for v in call(app, "api/search?q=x&sort=newest&period=day")[1]] == ["a"]
 
 
 @pytest.mark.parametrize("url,want", [

@@ -25,8 +25,27 @@
     <div id="chips"></div>
   </section>
 
-  <section id="channel-bar" hidden>
+  <section id="search-bar" class="bar" hidden>
+    <select id="sort" aria-label="Sıralama">
+      <option value="relevance">Önerilen</option>
+      <option value="newest">En yeni</option>
+      <option value="views">En çok izlenen</option>
+    </select>
+    <select id="period" aria-label="Yüklenme tarihi">
+      <option value="">Tüm zamanlar</option>
+      <option value="day">Bugün</option>
+      <option value="week">Bu hafta</option>
+      <option value="month">Bu ay</option>
+      <option value="year">Bu yıl</option>
+    </select>
+  </section>
+
+  <section id="channel-bar" class="bar" hidden>
     <select id="channel" aria-label="Kanal"></select>
+    <select id="channel-sort" aria-label="Sıralama">
+      <option value="newest">En yeni</option>
+      <option value="popular">En çok izlenen</option>
+    </select>
     <label class="check"><input id="only-beats" type="checkbox" checked> Sadece beat'ler</label>
     <span class="grow"></span>
     <button id="refresh" class="text" type="button">Yenile</button>

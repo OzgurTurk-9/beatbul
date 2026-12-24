@@ -42,8 +42,8 @@ body.jobs-open main { margin-right: 340px; }
 #start { padding: 16vh 0 0; text-align: center; }
 #chips { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 620px; margin: 28px auto 0; }
 
-#channel-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 24px; }
-#channel { max-width: 280px; padding: 8px 14px; border: 0; border-radius: 99px; background: var(--raised); }
+.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 24px; }
+.bar select { max-width: 280px; padding: 8px 14px; border: 0; border-radius: 99px; background: var(--raised); }
 #connect { max-width: 960px; margin: 5vh auto 48px; }
 .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 32px; }
 .ways p, .hint { margin-top: 8px; color: var(--muted); }
