@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(BeatIndirici VERSION 0.1.0 LANGUAGES C CXX)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../SURUM" SURUM LIMIT_COUNT 1)
+project(BeatIndirici VERSION ${SURUM} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,3 +33,7 @@ target_compile_definitions(BeatIndirici PUBLIC
 target_link_libraries(BeatIndirici
     PRIVATE juce::juce_audio_utils juce::juce_gui_extra
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+if(MSVC)
+    target_compile_options(BeatIndirici PUBLIC /MP)
+endif()

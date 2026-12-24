@@ -10,6 +10,8 @@ $bmp.Save($Out)
 if ($app.HasExited) { throw 'Program kendiliginden kapandi.' }
 $server = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*sunucu.py*' }
 if (-not $server) { throw 'Eklenti sunucuyu baslatmadi.' }
+$view = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*eklenti-tarayici*' }
+if (-not $view) { throw 'Eklenti sayfayi acmadi.' }
 $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(10000)) { $app.Kill() }
 Start-Sleep 5
