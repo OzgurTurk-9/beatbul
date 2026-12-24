@@ -38,7 +38,7 @@ private:
         {
             window = std::make_unique<DocumentWindow> ("deneme", Colours::red, 0);
             window->setUsingNativeTitleBar (true);
-            window->setContentOwned (plugin->createEditor(), true);
+            window->setContentOwned (plugin->createEditorIfNeeded(), true);
             window->setTopLeftPosition (20 + 40 * opened, 40);
             window->setAlwaysOnTop (true);
             window->setVisible (true);
