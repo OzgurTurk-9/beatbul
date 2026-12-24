@@ -2,6 +2,7 @@
 // Arama, dinleme ve indirme işini uygulamanın kendisi (sunucu.py) yapar.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
+#include "Senkron.h"
 
 #if JUCE_WINDOWS
  #define NOMINMAX
@@ -49,9 +50,15 @@ public:
     String getAddress()
     {
         if (address.isEmpty() && addressFile.existsAsFile())
-            address = addressFile.loadFileAsString().trim();
+        {
+            const auto lines = StringArray::fromLines (addressFile.loadFileAsString());
+            token = lines[1].trim();
+            address = lines[0].trim();
+        }
         return address;
     }
+
+    String getToken() const { return token; }
 
     String getProblem()
     {
@@ -94,7 +101,7 @@ private:
 
     File addressFile { File::createTempFile (".adres") };
     ChildProcess process;
-    String address, problem;
+    String address, token, problem;
 };
 
 class Browser final : public WebBrowserComponent
@@ -181,6 +188,8 @@ public:
        #endif
     }
 
+    void tell (const String& event, const var& data) { browser.emitEventIfBrowserIsVisible (event, data); }
+
     void fit (Component& editor)
     {
        #if JUCE_WINDOWS
@@ -228,15 +237,22 @@ private:
 };
 }
 
-class BeatProcessor final : public AudioProcessor
+class BeatProcessor final : public AudioProcessor, private Timer
 {
 public:
-    BeatProcessor() : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)) {}
+    BeatProcessor() : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true))
+    {
+        WeakReference<BeatProcessor> first (this);  // ilki burada kurulur; sonrakiler başka iş parçacığından alınabilir
+    }
 
     const String getName() const override { return "Beat Indirici"; }
     void prepareToPlay (double, int) override {}
     void releaseResources() override {}
-    void processBlock (AudioBuffer<float>& audio, MidiBuffer& midi) override { audio.clear(); midi.clear(); }
+    void processBlock (AudioBuffer<float>& audio, MidiBuffer& midi) override
+    {
+        midi.clear();
+        player.process (audio, getPlayHead(), getSampleRate());
+    }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
@@ -245,14 +261,205 @@ public:
     void setCurrentProgram (int) override {}
     const String getProgramName (int) override { return {}; }
     void changeProgramName (int, const String&) override {}
-    void getStateInformation (MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+
+    // Projeyle birlikte saklanır: proje açılınca beat de yerindedir.
+    void getStateInformation (MemoryBlock& out) override
+    {
+        const ScopedLock hold (savedLock);
+        out.replaceAll (saved.toRawUTF8(), saved.getNumBytesAsUTF8());
+    }
+
+    void setStateInformation (const void* data, int size) override
+    {
+        const auto wish = JSON::parse (String::fromUTF8 (static_cast<const char*> (data), size));
+        MessageManager::callAsync ([self = WeakReference<BeatProcessor> (this), wish]
+        {
+            if (self != nullptr)
+                self->load (wish);
+        });
+    }
     bool hasEditor() const override { return true; }
     AudioProcessorEditor* createEditor() override;
+
+    // Sayfadan gelen seçim: { path, title, info, semitones, shift, gain }. path boşsa çalma kapanır.
+    void load (const var& wish)
+    {
+        const auto path = wish["path"].toString();
+        const int tone = jlimit (-12, 12, (int) wish["semitones"]);
+        player.shift = jlimit (-64.0, 64.0, (double) wish["shift"]);
+        player.gain = wish.hasProperty ("gain") ? jlimit (0.0f, 1.0f, (float) wish["gain"]) : 0.8f;
+        choice = path.isEmpty() ? var() : wish;
+        {
+            const ScopedLock hold (savedLock);
+            saved = path.isEmpty() ? String() : JSON::toString (wish, true);
+        }
+        if (path != current.path || tone != current.semitones || state == "failed")
+        {
+            if (path != current.path)
+            {
+                player.setClip (nullptr);
+                beatBpm = 0;
+            }
+            current = { path, tone, 0, 0 };
+            waited = 0;
+            state = path.isEmpty() ? "" : "working";
+            error.clear();
+        }
+        if (path.isNotEmpty())
+        {
+            startBackend();
+            startTimer (100);
+        }
+        report();
+    }
+
+    void report()
+    {
+        if (page == nullptr)
+            return;
+        auto* data = new DynamicObject();
+        data->setProperty ("choice", choice);
+        data->setProperty ("state", state);
+        data->setProperty ("error", error);
+        data->setProperty ("beatBpm", beatBpm);
+        data->setProperty ("projectBpm", player.hostBpm.load());
+        page->tell ("senkronDurum", var (data));
+    }
+
+    void startBackend()
+    {
+        if (backend == nullptr)
+            backend = std::make_unique<SharedResourcePointer<Backend>>();
+        backend->get().restartIfStopped();
+    }
+
+    ~BeatProcessor() override
+    {
+        stopTimer();
+        page.reset();
+        requests.removeAllJobs (true, 10000);
+    }
 
     // İlk pencereyle başlar; FL Studio eklentileri tararken sunucu açılmasın.
     std::unique_ptr<SharedResourcePointer<Backend>> backend;
     std::unique_ptr<PageHost> page;  // eklenti penceresi kapansa da kalır
+
+private:
+    struct Wanted
+    {
+        String path;
+        int semitones = 0;
+        double bpm = 0, rate = 0;
+        bool operator== (const Wanted& o) const
+        {
+            return path == o.path && semitones == o.semitones && std::abs (bpm - o.bpm) < 0.0005 && exactlyEqual (rate, o.rate);
+        }
+    };
+
+    void timerCallback() override
+    {
+        if (current.path.isEmpty())
+        {
+            stopTimer();
+            return;
+        }
+        if (++ticks % 10 == 0)
+            report();
+
+        Wanted now { current.path, current.semitones, player.hostBpm, getSampleRate() };
+        if (! (now == current))
+        {
+            // Tempo çevrilirken her ara değer için ses hazırlama; yarım saniye sabit kalsın.
+            current = now;
+            waited = 0;
+            state = "working";
+            error.clear();
+        }
+        ++waited;
+        if (state != "working" || waited < 5 || busy || now.bpm <= 0 || now.rate <= 0)
+            return;
+        const auto address = backend->get().getAddress();
+        if (address.isEmpty())
+        {
+            if (const auto problem = backend->get().getProblem(); problem.isNotEmpty())
+                finish (now, {}, problem);
+            return;
+        }
+        busy = true;
+        waited = 0;  // hazır değilse yarım saniye sonra yeniden sor
+        requests.addJob ([self = WeakReference<BeatProcessor> (this), now, address, token = backend->get().getToken()]
+        {
+            auto [clip, problem, bpm] = ask (now, address, token);
+            MessageManager::callAsync ([self, now, clip = clip, problem = problem, bpm = bpm]
+            {
+                if (self == nullptr)
+                    return;
+                self->busy = false;
+                if (bpm > 0 && now.path == self->current.path)
+                    self->beatBpm = bpm;
+                if (clip != nullptr || problem.isNotEmpty())
+                    self->finish (now, clip, problem);
+                else
+                    self->backend->get().restartIfStopped();
+            });
+        });
+    }
+
+    void finish (const Wanted& made, std::shared_ptr<const SyncClip> clip, const String& problem)
+    {
+        if (! (made == current))
+            return;  // bu arada başka bir şey seçildi
+        if (clip != nullptr)
+            player.setClip (clip);
+        state = clip != nullptr ? "ready" : "failed";
+        error = problem;
+        report();
+    }
+
+    // Sunucuya sorar; hazırsa sesi okur. Hepsi boşsa daha hazır değil.
+    static std::tuple<std::shared_ptr<const SyncClip>, String, double> ask (const Wanted& w, const String& address, const String& token)
+    {
+        auto* body = new DynamicObject();
+        body->setProperty ("path", w.path);
+        body->setProperty ("semitones", w.semitones);
+        body->setProperty ("bpm", w.bpm);
+        body->setProperty ("rate", w.rate);
+        const auto stream = URL (address + "api/play").withPOSTData (JSON::toString (var (body), true))
+            .createInputStream (URL::InputStreamOptions (URL::ParameterHandling::inPostData)
+                .withExtraHeaders ("X-Token: " + token + "\r\nContent-Type: application/json")
+                .withConnectionTimeoutMs (4000));
+        if (stream == nullptr)
+            return {};
+        const auto reply = JSON::parse (stream->readEntireStreamAsString());
+        if (reply["error"].toString().isNotEmpty())
+            return { nullptr, reply["error"].toString(), 0 };
+        if (reply["state"].toString() != "ready")
+            return {};
+
+        WavAudioFormat wav;
+        const std::unique_ptr<AudioFormatReader> reader (wav.createReaderFor (File (reply["file"].toString()).createInputStream().release(), true));
+        if (reader == nullptr || reader->lengthInSamples > (int64) (w.rate * 1800))
+            return { nullptr, text ("Hazırlanan ses açılamadı."), 0 };
+        auto clip = std::make_shared<SyncClip>();
+        clip->audio.setSize ((int) jmin (2u, reader->numChannels), (int) reader->lengthInSamples);
+        reader->read (&clip->audio, 0, (int) reader->lengthInSamples, 0, true, true);
+        clip->rate = w.rate;
+        clip->bpm = w.bpm;
+        clip->start = reply["start"];
+        return { clip, {}, (double) reply["bpm"] };
+    }
+
+    SyncPlayer player;
+    var choice;
+    CriticalSection savedLock;
+    String saved, state, error;
+    Wanted current;
+    double beatBpm = 0;
+    int waited = 0, ticks = 0;
+    bool busy = false;
+    ThreadPool requests { 1 };
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (BeatProcessor)
 };
 
 class BeatEditor final : public AudioProcessorEditor, private Timer
@@ -267,9 +474,7 @@ public:
         setResizable (true, true);
         setResizeLimits (720, 480, 2400, 1600);
         setSize (1100, 720);
-        if (beat.backend == nullptr)
-            beat.backend = std::make_unique<SharedResourcePointer<Backend>>();
-        backend().restartIfStopped();
+        beat.startBackend();
         startTimer (50);
     }
 
@@ -331,7 +536,9 @@ private:
                 .withStatusBarDisabled())
             .withKeepPageLoadedWhenBrowserIsHidden()
             .withNativeIntegrationEnabled()
-            .withEventListener ("surukle", [] (const var& event) { drag (event["path"].toString()); });
+            .withEventListener ("surukle", [] (const var& event) { drag (event["path"].toString(), event["target"].toString()); })
+            .withEventListener ("senkron", [&p = beat] (const var& event) { p.load (event); })
+            .withEventListener ("senkronSor", [&p = beat] (const var&) { p.report(); });
 
        #if JUCE_WINDOWS
         if (! WebBrowserComponent::areOptionsSupported (options))
@@ -345,11 +552,20 @@ private:
         attached = beat.page->attach (*this);
     }
 
-    static void drag (const String& path)
+    // target: tonu değişmiş ses önbellekte durur; projede kalıcı olsun diye sürüklenirken beat klasörüne kopyalanır.
+    static void drag (const String& path, const String& target)
     {
         if (! File::isAbsolutePath (path))
             return;
-        const File file (path);
+        File file (path);
+        if (File::isAbsolutePath (target) && target.endsWithIgnoreCase (".wav") && file.existsAsFile())
+        {
+            const File copy (target);
+            if (copy.getSize() != file.getSize()
+                && (copy.getParentDirectory().createDirectory().failed() || ! file.copyFileTo (copy)))
+                return;
+            file = copy;
+        }
         if (file.existsAsFile() && file.hasFileExtension ("wav;mp3"))
             DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false);
     }

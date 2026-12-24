@@ -267,6 +267,20 @@ def _download(url, formats, folder, progress, detect=False) -> Beat:
         return Beat(title, channel, info.get("duration"), files, analysis)
 
 
+def fetch_audio(video: str, folder: Path, limit: int) -> Path:
+    """Videonun sesini olduğu gibi indirir."""
+    options = {
+        "format": "bestaudio/best", "outtmpl": os.path.join(folder, "source.%(ext)s"), "noplaylist": True,
+        "match_filter": yt_dlp.utils.match_filter_func(f"!is_live & live_status!=?is_upcoming & duration<=?{limit}"),
+        "quiet": True, "no_warnings": True, "noprogress": True, "logger": _Silent(), "js_runtimes": _js_runtimes(),
+    }
+    _extract(f"https://www.youtube.com/watch?v={video}", options, download=True, failure="Ses alınamadı")
+    source = next((p for p in folder.glob("source.*") if p.suffix != ".part"), None)
+    if not source:
+        raise BeatError("Bu videonun sesi alınamadı.")
+    return source
+
+
 def fetch_for_sections(video: str, folder: Path, limit: int) -> tuple[dict, Path | None]:
     """Videonun bilgileri ve bölüm aramaya yetecek küçük boy sesi. Videoda bölüm işaretleri varsa ses inmez."""
     def skip(info, *, incomplete=False):

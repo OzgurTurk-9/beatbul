@@ -57,6 +57,7 @@ Type: filesandordirs; Name: "{localappdata}\BeatIndirici\cache"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\uygulama"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\eklenti-tarayici"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\youtube-oturum"
+Type: filesandordirs; Name: "{localappdata}\BeatIndirici\ses-onbellek"
 
 [Code]
 { Parçalar yönetici hesabına değil, kurulumu başlatan kullanıcıya iner. }

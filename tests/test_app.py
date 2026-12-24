@@ -14,7 +14,7 @@ def app(tmp_path):
     s = Server(tmp_path / "ayar" / "a.json")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s
-    s.jobs.close(); s.shutdown()
+    s.jobs.close(); s.sync.close(); s.shutdown()
 
 
 def call(app, path, body=None, **headers):

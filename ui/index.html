@@ -19,6 +19,19 @@
   <button id="toggle-jobs" type="button" aria-expanded="false" aria-controls="jobs">İndirilenler <span id="count" hidden></span></button>
 </header>
 
+<section id="sync" aria-label="Projede çalan beat" hidden>
+  <div class="sync-name"><p id="sync-title"></p><p id="sync-state" role="status"></p></div>
+  <div class="group" role="group" aria-label="Ton">
+    <span>Ton</span><button id="tone-down" type="button" aria-label="Yarım ton indir">−</button><output id="tone"></output><button id="tone-up" type="button" aria-label="Yarım ton çıkar">+</button>
+  </div>
+  <div class="group" role="group" aria-label="Kaydır" title="Beat projedeki vuruşlara oturmuyorsa kaydır">
+    <span>Kaydır</span><button id="shift-back" type="button" aria-label="Bir vuruş erkene al">‹</button><output id="shift"></output><button id="shift-on" type="button" aria-label="Bir vuruş geciktir">›</button>
+  </div>
+  <input id="sync-gain" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Projedeki ses seviyesi">
+  <button id="sync-drag" type="button">WAV sürükle</button>
+  <button id="sync-close" type="button" aria-label="Projeden kaldır"><svg viewBox="0 0 24 24"><path d="M6 4.6 12 10.6l6-6L19.4 6l-6 6 6 6-1.4 1.4-6-6-6 6L4.6 18l6-6-6-6z"/></svg></button>
+</section>
+
 <main>
   <section id="start">
     <h1>Bugün ne üzerine yazıyorsun?</h1>

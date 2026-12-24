@@ -257,6 +257,7 @@ const YOUTUBE = "https://www.youtube.com";
 let frame = $("frame");
 let player = { time: 0, length: 0, playing: false, ready: false, failed: 0 };
 let seeking = false, hello = 0;
+let gapless = null, context = null;  // döngünün indirilmiş sesten çalan hâli
 let loop = null, loopTimer = 0, sectionsTimer = 0, jump = null;
 
 function icon(path) {
@@ -271,6 +272,8 @@ const tell = (data) => frame.contentWindow?.postMessage(JSON.stringify({ id: 1, 
 const command = (func, ...args) => tell({ event: "command", func, args });
 
 function listen(video) {
+  stopGapless();
+  setLoop(null);
   current = video;
   player = { time: 0, length: video.duration || 0, playing: false, ready: false, failed: 0 };
   $("player").hidden = false;
@@ -298,7 +301,6 @@ function listen(video) {
   position();
   updateButtons();
   markCurrent();
-  setLoop(null);
   jump = null;
   findSections(video);
 }
@@ -336,25 +338,92 @@ function showSections(sections) {
     button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", () => {
       if (loop?.button === button) return setLoop(null);
+      const wasGapless = !!gapless;
+      stopGapless();
       setLoop({ start: section.start, end: section.end, button });
       seekTo(section.start);
-      if (!player.playing) command("playVideo");
+      if (!player.playing || wasGapless) command("playVideo");
+      prepareLoop(loop, current);
     });
     return button;
   }));
 }
 
 function setLoop(next) {
+  if (!next && gapless) {
+    const playing = player.playing;
+    stopGapless();
+    seekTo(player.time);
+    if (playing) command("playVideo");
+  }
   loop?.button.setAttribute("aria-pressed", "false");
   loop = next;
   loop?.button.setAttribute("aria-pressed", "true");
   planLoop();
 }
 
+// Önce YouTube döner; bölümün sesi hazır olunca döngü oradan, boşluksuz ve tam ölçülü sürer.
+async function prepareLoop(mine, video) {
+  context ??= new AudioContext();
+  context.resume();
+  const label = mine.button.title;
+  mine.button.title = "Boşluksuz döngü hazırlanıyor…";
+  try {
+    let cut;
+    do {
+      cut = await api("/api/loop", { id: video.id, start: mine.start, end: mine.end });
+      if (loop !== mine) return;
+      if (cut.state !== "ready") await new Promise((done) => setTimeout(done, 400));
+    } while (cut.state !== "ready" && loop === mine);
+    const response = await fetch(`/api/audio?file=${cut.file.split(/[\\/]/).pop()}`, { headers: { "X-Token": token } });
+    if (!response.ok) throw new Error("Döngünün sesi alınamadı.");
+    const sound = await context.decodeAudioData(await response.arrayBuffer());
+    if (loop !== mine) return;
+    Object.assign(mine, { start: cut.start, end: cut.end });
+    const gain = context.createGain();
+    gain.gain.value = volume() / 100;
+    gain.connect(context.destination);
+    gapless = { sound, gain, source: null, began: 0, tick: setInterval(followGapless, 100) };
+    startGapless(player.time);
+    if (player.playing) context.resume(); else context.suspend();
+    command("pauseVideo");
+    planLoop();
+    mine.button.title = cut.bars ? `${mine.button.textContent}: ${cut.bars} ölçü dönüyor` : `${mine.button.textContent} dönüyor`;
+  } catch (error) {
+    mine.button.title = `${label}. Boşluksuz çalınamadı: ${error.message}`;
+  }
+}
+
+function startGapless(from) {
+  if (gapless.source) gapless.source.disconnect();
+  const source = context.createBufferSource(), length = gapless.sound.duration;
+  source.buffer = gapless.sound;
+  source.loop = true;
+  source.connect(gapless.gain);
+  const offset = from >= loop.start && from < loop.end ? (from - loop.start) % length : 0;
+  source.start(0, offset);
+  gapless.source = source;
+  gapless.began = context.currentTime - offset;
+  followGapless();
+}
+
+function followGapless() {
+  player.time = loop.start + (context.currentTime - gapless.began) % gapless.sound.duration;
+  position();
+}
+
+function stopGapless() {
+  if (!gapless) return;
+  clearInterval(gapless.tick);
+  gapless.source.stop();
+  gapless.gain.disconnect();
+  gapless = null;
+}
+
 // Oynatıcı konumu seyrek bildirir; başa dönüş anı bu yüzden ayrıca zamanlanır.
 function planLoop() {
   clearTimeout(loopTimer);
-  if (!loop || !player.playing) return;
+  if (!loop || gapless || !player.playing) return;
   // Video biterse YouTube öneri ekranını açar; son bölümde ondan az önce dön.
   const end = player.length ? Math.min(loop.end, player.length - 0.4) : loop.end;
   loopTimer = setTimeout(() => { if (loop && player.playing) seekTo(loop.start); }, Math.max(0, end - player.time) * 1000);
@@ -376,8 +445,8 @@ addEventListener("message", (event) => {
   if (info.duration > 0) player.length = info.duration;
   // Sarmadan sonra bir süre eski konum gelebilir.
   if (jump && (performance.now() > jump.until || Math.abs(info.currentTime - jump.to) < 1.5)) jump = null;
-  if (Number.isFinite(info.currentTime) && !jump) { player.time = info.currentTime; planLoop(); }
-  if (Number.isFinite(info.playerState)) stateChanged(info.playerState);
+  if (Number.isFinite(info.currentTime) && !jump && !gapless) { player.time = info.currentTime; planLoop(); }
+  if (Number.isFinite(info.playerState) && !gapless) stateChanged(info.playerState);
   position();
 });
 
@@ -403,10 +472,20 @@ function failed(code) {
 function toggle() {
   if (!current) return;
   if (player.failed) return listen(current);
+  if (gapless) {
+    player.playing = !player.playing;
+    if (player.playing) context.resume(); else context.suspend();
+    return markCurrent();
+  }
   command(player.playing ? "pauseVideo" : "playVideo");
 }
 
 function seekTo(seconds) {
+  if (gapless) {
+    if (seconds >= loop.start && seconds < loop.end) return startGapless(seconds);
+    player.time = Math.max(0, Math.min(seconds, player.length || seconds));
+    return setLoop(null);  // döngüden elle çıkıldı; YouTube bu yerden sürer
+  }
   player.time = Math.max(0, Math.min(seconds, player.length || seconds));
   command("seekTo", player.time, true);
   jump = { to: player.time, until: performance.now() + 1500 };
@@ -418,6 +497,7 @@ function seekTo(seconds) {
 function closePlayer() {
   clearInterval(hello);
   clearTimeout(sectionsTimer);
+  stopGapless();
   setLoop(null);
   const empty = frame.cloneNode();
   empty.removeAttribute("src");
@@ -464,7 +544,7 @@ function markCurrent() {
 
 $("seek").addEventListener("input", () => { seeking = true; position(); });
 $("seek").addEventListener("change", () => { seeking = false; seekTo(Number($("seek").value)); });
-$("volume").addEventListener("input", () => { command("setVolume", volume()); fill($("volume")); });
+$("volume").addEventListener("input", () => { command("setVolume", volume()); if (gapless) gapless.gain.gain.value = volume() / 100; fill($("volume")); });
 $("play").addEventListener("click", toggle);
 $("close").addEventListener("click", closePlayer);
 $("prev").addEventListener("click", () => (player.time > 5 ? seekTo(0) : skip(-1)));
@@ -536,7 +616,13 @@ function renderJobs() {
     if (job.state === "done") {
       const open = el("button", "text", "Klasörde göster");
       open.addEventListener("click", () => openFolder(job.id));
-      line.append(open);
+      if (plugin) {
+        const play = el("button", "text", "Projede çal");
+        play.addEventListener("click", () => playInProject(job));
+        const both = el("span", "links");
+        both.append(play, open);
+        line.append(both);
+      } else line.append(open);
     } else line.append(el("span", job.state === "failed" ? "bad" : "", jobStatus(job)));
     item.dataset.path = job.path;
     if (job.info) item.append(el("p", "job-info", job.info));
@@ -581,18 +667,110 @@ async function settings(change) {
 if (plugin) {
   document.body.classList.add("plugin");
   // Eklenti penceresi kapanınca sayfa açık kalır ama ses arkada çalmaya devam etmesin.
-  document.addEventListener("visibilitychange", () => { if (document.hidden && player.playing) command("pauseVideo"); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && player.playing) toggle(); });
   let grabbed = null;
   document.addEventListener("pointerdown", (event) => {
     const node = event.button === 0 && event.target.closest("[data-path]");
-    grabbed = node && node.dataset.path ? { path: node.dataset.path, x: event.clientX, y: event.clientY } : null;
+    grabbed = node && node.dataset.path ? { path: node.dataset.path, target: node.dataset.target || "", x: event.clientX, y: event.clientY } : null;
   });
   document.addEventListener("pointermove", (event) => {
     if (!grabbed || !(event.buttons & 1)) { grabbed = null; return; }
     if (Math.hypot(event.clientX - grabbed.x, event.clientY - grabbed.y) < 6) return;
-    plugin.emitEvent("surukle", { path: grabbed.path });
+    plugin.emitEvent("surukle", { path: grabbed.path, target: grabbed.target });
     grabbed = null;
   });
+}
+
+/* Projede çalma: sesi eklenti çalar; sayfa hangi beat'in, hangi tonda çalınacağını söyler */
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+let sync = null, toneTimer = 0, gainTimer = 0;
+
+function playInProject(job) {
+  sync = { path: job.path, title: job.title, info: job.info, semitones: 0, shift: 0, gain: Number($("sync-gain").value) };
+  if (player.playing) toggle();  // YouTube önizlemesi üstüne binmesin
+  sendSync();
+  prepareDrag();
+}
+
+function sendSync() {
+  plugin.emitEvent("senkron", sync || { path: "" });
+  showSync({ state: sync ? "working" : "" });
+}
+
+function showSync(status) {
+  $("sync").hidden = !sync;
+  if (!sync) return;
+  const key = /([A-G]#?)(maj|m)(?![a-z])/.exec(sync.info || "");
+  const now = key ? NOTES[(NOTES.indexOf(key[1]) + sync.semitones + 12) % 12] + key[2] : "";
+  const signed = (n) => (n > 0 ? "+" : "") + String(n).replace("-", "−");
+  $("sync-title").textContent = $("sync-title").title = sync.title;
+  $("tone").textContent = sync.semitones ? `${signed(sync.semitones)}${now && ` (${now})`}` : now || "0";
+  $("shift").textContent = signed(sync.shift);
+  $("tone-down").disabled = sync.semitones <= -12;
+  $("tone-up").disabled = sync.semitones >= 12;
+  $("sync-gain").value = sync.gain;
+  fill($("sync-gain"));
+  if (status.state === undefined) return;
+  const bpm = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+  $("sync-state").classList.toggle("bad", status.state === "failed");
+  $("sync-state").textContent = status.state === "failed" ? status.error
+    : status.state === "ready" ? `${bpm(status.beatBpm)} → ${bpm(status.projectBpm)} BPM. FL Studio'da Play'e bas.`
+    : status.projectBpm === 0 ? "FL Studio'nun temposu bekleniyor…" : "Projenin temposuna hazırlanıyor…";
+}
+
+function changeSync(change) {
+  Object.assign(sync, change);
+  sendSync();
+  if ("semitones" in change) prepareDrag();
+}
+
+// Tonu değişen dosya hazır olana kadar sürükleme kapalı kalır.
+function prepareDrag() {
+  clearTimeout(toneTimer);
+  const button = $("sync-drag"), mine = sync, tone = sync.semitones;
+  const ready = (path, target, text) => {
+    Object.assign(button.dataset, { path, target });
+    button.disabled = !path;
+    button.textContent = text;
+    button.title = path ? "FL Studio'ya sürükle" : "";
+  };
+  if (!tone) return ready(mine.path, "", "Sürükle");
+  ready("", "", "Hazırlanıyor…");
+  const ask = async () => {
+    try {
+      const made = await api("/api/tone", { path: mine.path, semitones: tone });
+      if (sync !== mine || sync.semitones !== tone) return;
+      if (made.state === "ready") return ready(made.file, made.target, "Bu tonda sürükle");
+      toneTimer = setTimeout(ask, 500);
+    } catch (error) {
+      if (sync === mine && sync.semitones === tone) { ready("", "", "Hazırlanamadı"); button.title = error.message; }
+    }
+  };
+  toneTimer = setTimeout(ask, 700);
+}
+
+if (plugin) {
+  plugin.addEventListener("senkronDurum", (status) => {
+    const theirs = status.choice;
+    // Proje açılınca seçim eklentiden gelir; sonrasında sayfadaki geçerlidir.
+    if (!sync && theirs?.path) {
+      sync = { title: "", info: "", semitones: 0, shift: 0, gain: 0.8, ...theirs };
+      prepareDrag();
+    }
+    if (sync && theirs?.path === sync.path && theirs.semitones === sync.semitones) showSync(status);
+  });
+  $("tone-down").addEventListener("click", () => changeSync({ semitones: sync.semitones - 1 }));
+  $("tone-up").addEventListener("click", () => changeSync({ semitones: sync.semitones + 1 }));
+  $("shift-back").addEventListener("click", () => changeSync({ shift: sync.shift - 1 }));
+  $("shift-on").addEventListener("click", () => changeSync({ shift: sync.shift + 1 }));
+  $("sync-gain").addEventListener("input", () => {
+    sync.gain = Number($("sync-gain").value);
+    fill($("sync-gain"));
+    clearTimeout(gainTimer);
+    gainTimer = setTimeout(() => sync && plugin.emitEvent("senkron", sync), 60);
+  });
+  $("sync-close").addEventListener("click", () => { sync = null; clearTimeout(toneTimer); sendSync(); });
+  plugin.emitEvent("senkronSor", {});
 }
 
 /* Olaylar */

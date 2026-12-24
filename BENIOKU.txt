@@ -6,6 +6,11 @@ BEAT İNDİRİCİ
 4. WAV veya MP3 düğmesi beat'i indirir. Klasör ayarı İndirilenler panelinde.
 5. Kanallarım bölümünde Google hesabınla oturum aç, abone olduğun kanalların yeni beat'leri gelsin.
 
+FL STUDIO EKLENTİSİ
+- İndirilenler'de bir beat'in "Projede çal" düğmesine bas, sonra FL Studio'da Play'e bas (Song modunda).
+- Beat projenin temposunda, 1. ölçüden başlar ve mikserden geçer. Vuruşlar oturmuyorsa Kaydır ile düzelt.
+- Tonu değiştirip "Bu tonda sürükle" ile Playlist'e at. Dosya, beat klasöründeki "Tonu değişenler" klasörüne kaydolur.
+
 FL STUDIO'DA OTOMATİK TEMPO
 - Yalnızca WAV'da çalışır; FL Studio MP3'ten tempo okumaz.
 - FL Studio'da Options > General settings > Advanced: "Read sample tempo information" açık olmalı.

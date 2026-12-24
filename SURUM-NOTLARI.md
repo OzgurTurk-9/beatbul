@@ -1,3 +1,9 @@
+**0.9.0**
+
+- FL Studio eklentisi: İndirilenler'deki "Projede çal" ile beat, projenin temposunda ve mikserden geçerek FL Studio'yla birlikte çalar.
+- FL Studio eklentisi: çalan beat'in tonunu yarım ton yarım ton değiştir, o hâliyle Playlist'e sürükle.
+- Bölüm döngüsü artık boşluksuz: ses indirilip oradan çalınır. Döngü tam 4, 8 veya 16 ölçüdür.
+
 **0.8.0**
 
 - Aramada sıralama (önerilen, en yeni, en çok izlenen) ve yüklenme tarihi seçimi.

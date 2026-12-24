@@ -109,6 +109,23 @@ def analyze(audio: np.ndarray, written_bpm: float | None = None, heatmap=None) -
             for a, b, name, group in zip(times, times[1:], names, groups)]
 
 
+def grid(audio: np.ndarray, written_bpm: float | None = None) -> tuple[float, float] | None:
+    """Gerçek tempo ve duyulan ilk ölçü başının saniyesi."""
+    bpm = _tempo(audio, written_bpm)
+    if not bpm:
+        return None
+    unit, phase = _grid(audio, bpm)
+    levels = _levels(audio, unit, phase)
+    if len(levels) < 2 * BAR:
+        return None
+    loud = 10 * np.log10((10 ** levels).mean(axis=1))
+    heard = max(0, int(np.argmax(loud > loud.max() - 18)) - 1)
+    offset = _downbeat(levels)
+    if heard > offset:
+        offset += -(-(heard - offset) // BAR) * BAR
+    return 30 / unit, phase + offset * unit
+
+
 def _tempo(audio: np.ndarray, written: float | None) -> float | None:
     heard = analiz.estimate_bpm(audio[:analiz.SECONDS * analiz.RATE])
     if not written or not heard:

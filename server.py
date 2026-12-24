@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import secrets
 import subprocess
 import threading
@@ -16,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 import beat_core as core
 from bolumler import Sections
 from kanallar import Channels, is_channel_id
+from senkron import TONES, Sync
 
 FOLDER = Path.home() / "Music" / "Beatler"
 SETTINGS = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".config") / "BeatIndirici" / "ayarlar.json"
@@ -184,6 +186,7 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.settings = Settings(settings_file)
         self.jobs = Jobs(self.settings, History(settings_file.with_name("indirilenler.jsonl")))
+        self.sync = Sync(settings_file.with_name("ses-onbellek"))
         self.sections = Sections(settings_file.with_name("bolumler.json"))
         self.channels = Channels(settings_file.with_name("kanallar.json"))
         self.pick_folder = None  # pencere açılınca uygulama.py atar
@@ -253,6 +256,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.server.sections.get(video))
             except Exception as exc:  # beklenmeyen hata da kullanıcıya görünmeli
                 return self._json({"error": str(exc) or type(exc).__name__}, 502)
+        if url.path == "/api/audio":
+            name = query.get("file", [""])[0]
+            file = self.server.sync.folder / name
+            if not re.fullmatch(r"dongu-[0-9a-f]{24}\.wav", name) or not file.exists():
+                return self._json({"error": "Bulunamadı."}, 404)
+            return self._send(200, file.read_bytes(), "audio/wav")
         if url.path == "/api/search":
             text, page = query.get("q", [""])[0], query.get("page", ["0"])[0]
             if not text.strip() or not page.isdecimal():
@@ -303,6 +312,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": f"Kaydedilemedi: {exc}"}, 500)
         self._json(channels.data())
 
+    def _ask_sync(self, kind: str, data: dict) -> None:
+        """play: projeyle çalınacak ses, tone: tonu değişmiş dosya, loop: boşluksuz döngü."""
+        def number(name, low, high):
+            value = data.get(name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+                raise ValueError(name)
+            return value
+        try:
+            if kind == "loop":
+                if not core.is_video_id(data.get("id")):
+                    raise ValueError("id")
+                key = (data["id"], float(number("start", 0, 36000)), float(number("end", 0, 36000)))
+            else:
+                path = Path(str(data.get("path", "")))
+                if not path.is_absolute() or path.suffix.lower().lstrip(".") not in core.FORMATS:
+                    raise ValueError("path")
+                semitones = int(number("semitones", -TONES, TONES))
+                key = (str(path), semitones)
+                if kind == "play":
+                    key = (str(path), round(float(number("bpm", 20, 999)), 3), semitones, int(number("rate", 8000, 384000)))
+        except ValueError:
+            return self._json({"error": "Geçersiz istek."}, 400)
+        try:
+            self._json(self.server.sync.ask(kind, *key))
+        except Exception as exc:  # beklenmeyen hata da kullanıcıya görünmeli
+            self._json({"error": str(exc) or type(exc).__name__}, 502)
+
     def do_POST(self):
         if not self._allowed(True):
             return self._json({"error": "Erişim yok."}, 403)
@@ -316,6 +352,8 @@ class Handler(BaseHTTPRequestHandler):
             if not core.is_video_id(data.get("id")) or data.get("format") not in core.FORMATS:
                 return self._json({"error": "Geçersiz istek."}, 400)
             return self._json(self.server.jobs.add(data["id"], str(data.get("title", ""))[:300], data["format"]))
+        if self.path in ("/api/play", "/api/tone", "/api/loop"):
+            return self._ask_sync(self.path.rpartition("/")[2], data)
         if self.path == "/api/open":
             open_folder(self.server.settings.folder, self.server.jobs.path(data.get("job")))
             return self._json({})

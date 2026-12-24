@@ -51,3 +51,16 @@ if(MSVC)
     target_compile_options(PencereDene PRIVATE /MP)
 endif()
 endif()
+
+# Senkron çalmayı sahte bir projeyle deneyen program.
+juce_add_console_app(SenkronDene PRODUCT_NAME "Senkron Dene" NEEDS_WEB_BROWSER TRUE NEEDS_WEBVIEW2 TRUE)
+target_sources(SenkronDene PRIVATE Deneme/Senkron.cpp)
+target_compile_definitions(SenkronDene PRIVATE JUCE_WEB_BROWSER=1 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
+    JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(SenkronDene PRIVATE juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
+if(WIN32)
+    target_link_libraries(SenkronDene PRIVATE comctl32)
+endif()
+if(MSVC)
+    target_compile_options(SenkronDene PRIVATE /MP)
+endif()
