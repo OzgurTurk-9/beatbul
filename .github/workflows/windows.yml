@@ -65,6 +65,21 @@ jobs:
           path: cikti/*.exe
           if-no-files-found: error
 
+  pencere:
+    # Sonucu bağlayıcı değil: YouTube, GitHub makinelerini engelleyebiliyor.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Uygulamayı kur
+        shell: powershell
+        run: .\baslat.ps1 -SadeceKur
+      - name: Pencereyi gerçek YouTube ile dene
+        shell: powershell
+        run: |
+          & "$env:LOCALAPPDATA\BeatIndirici\venv\Scripts\python.exe" -X utf8 ci\pencere_dene.py
+
   release:
     # SURUM dosyasındaki sürüm henüz yayınlanmadıysa yayınlar.
     if: github.ref == 'refs/heads/main'

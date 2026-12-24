@@ -1,13 +1,11 @@
-import json, sys, threading, urllib.error, urllib.parse, urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, sys, threading
 from pathlib import Path
 import pytest
 sys.path.insert(0, str(Path(__file__).parents[1]))
-import beat_core as core, dinle, kanallar
+import beat_core as core, kanallar
 from server import Server
 
 ID, C1, C2 = "dQw4w9WgXcQ", "UC" + "a" * 22, "UC" + "b" * 22
-DATA = bytes(range(256)) * 12000
 
 
 @pytest.fixture
@@ -18,40 +16,6 @@ def app(tmp_path):
     s.jobs.close(); s.shutdown()
 
 
-@pytest.fixture
-def upstream():
-    class H(BaseHTTPRequestHandler):
-        def log_message(self, *a): pass
-        def do_GET(self):
-            if self.path == "/old": self.send_error(403); return
-            a, b = map(int, self.headers["Range"][6:].split("-")); b = min(b, len(DATA) - 1)
-            self.send_response(206); self.send_header("Content-Range", f"bytes {a}-{b}/{len(DATA)}")
-            self.send_header("Content-Length", str(b - a + 1)); self.end_headers(); self.wfile.write(DATA[a:b + 1])
-    s = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{s.server_port}"
-    s.shutdown()
-
-
-def get(app, path, **headers):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(app.url + path, headers=headers)) as r:
-            return r.status, r.read(), r.headers
-    except urllib.error.HTTPError as e:
-        return e.code, e.read(), e.headers
-
-
-def test_stream_seek_and_expired_address(app, upstream, monkeypatch):
-    urls = iter([upstream + "/old", upstream + "/new"])
-    monkeypatch.setattr(dinle, "resolve", lambda v: (next(urls), {}, "audio/mp4"))
-    path = f"stream?id={ID}&t={app.token}"
-    status, body, head = get(app, path, Range="bytes=2000000-")
-    assert status == 206 and body == DATA[2000000:2000000 + dinle.CHUNK]
-    assert head["Content-Range"] == f"bytes 2000000-{2000000 + dinle.CHUNK - 1}/{len(DATA)}"
-    assert get(app, path, Range="bytes=0-99")[1] == DATA[:100]
-    assert get(app, f"stream?id={ID}&t=x")[0] == 403
-    assert get(app, f"stream?id=../x&t={app.token}")[0] == 400
-
-
 def test_csv_any_language(tmp_path):
     c = kanallar.Channels(tmp_path / "k.json")
     assert c.import_csv(f"\ufeffKanal kimliği,Kanal URL'si,Kanal başlığı\n{C1},http://x,Şarkı\n{C2},http://y,\"A, B\"\n") == 2
@@ -60,28 +24,43 @@ def test_csv_any_language(tmp_path):
         c.import_csv("a,b\n1,2")
 
 
-def test_google_flow(app, monkeypatch, tmp_path):
-    opened, calls = [], []
-    monkeypatch.setattr(kanallar.webbrowser, "open", opened.append)
-    def fake(url, headers=None, data=None):
-        calls.append((url, headers, data))
-        if "token" in url and data: return b'{"access_token": "GIZLI"}'
-        more = "pageToken" not in url
-        item = {"snippet": {"title": "Bir" if more else "Iki", "resourceId": {"channelId": C1 if more else C2}}}
-        return json.dumps({"items": [item], **({"nextPageToken": "2"} if more else {})}).encode()
-    monkeypatch.setattr(kanallar, "_get", fake)
-    with pytest.raises(core.BeatError):
-        app.channels.set_client('{"web": {}}')
-    app.channels.set_client('{"installed": {"client_id": "id", "client_secret": "s"}}')
-    app.channels.connect(app.url)
-    q = urllib.parse.parse_qs(urllib.parse.urlparse(opened[0]).query)
-    assert q["scope"] == [kanallar.SCOPE] and q["redirect_uri"] == [app.url]
-    get(app, "?state=yanlis&code=x")
-    assert app.channels.google["state"] == "waiting" and not calls
-    get(app, f"?state={q['state'][0]}&code=kod")
-    assert app.channels.google["state"] == "done" and len(app.channels.data()["channels"]) == 2
-    assert b"code_verifier" in calls[0][2]
-    assert "GIZLI" not in (tmp_path / "kanallar.json").read_text()
+class Window:
+    """giris.py için sahte pencere: önce giriş sayfası, sonra iki adımda yüklenen kanallar."""
+    def __init__(self):
+        from types import SimpleNamespace
+        self.events = SimpleNamespace(closed=threading.Event())
+        self.pages = iter(["https://accounts.google.com/x", "https://www.youtube.com/", "https://www.youtube.com/feed/channels"])
+        self.url, self.loaded, self.step = None, [], 0
+    def get_current_url(self):
+        self.url = next(self.pages, self.url); return self.url
+    def load_url(self, url): self.loaded.append(url)
+    def run_js(self, script):
+        assert "youtube.com" in self.url
+        self.step += 1
+        return {"logged": True, "found": {C1: "Bir"} if self.step < 4 else {C1: "Bir", C2: "Iki"}, "more": self.step < 6}
+    def destroy(self): self.events.closed.set()
+
+
+def test_login_window():
+    import giris
+    window, result = Window(), {}
+    giris.watch(window, result, pause=0)
+    assert result == {"channels": {C1: "Bir", C2: "Iki"}} and window.loaded == [giris.CHANNELS]
+
+
+def test_login_and_logout(app, monkeypatch, tmp_path):
+    def run(command, **kwargs):
+        Path(command[-2]).mkdir()
+        Path(command[-1]).write_text(json.dumps({"channels": {C1: "Bir", "bozuk": "x"}}))
+    monkeypatch.setattr(kanallar.subprocess, "run", run)
+    app.channels._log_in()
+    data = app.channels.data()
+    assert data["login"]["state"] == "done" and data["session"] and [c["id"] for c in data["channels"]] == [C1]
+    app.channels.log_out()
+    assert not app.channels.data()["session"]
+    monkeypatch.setattr(kanallar.subprocess, "run", lambda c, **k: Path(c[-1]).write_text("{}"))
+    app.channels._log_in()
+    assert app.channels.login["state"] == "error"
 
 
 FEED = f"""<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">

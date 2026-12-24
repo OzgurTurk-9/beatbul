@@ -37,27 +37,17 @@
     <h1>Takip ettiğin kanalları getir</h1>
     <div class="ways">
       <div>
-        <h2>Google hesabınla bağlan</h2>
-        <p>Yalnızca abonelik listen okunur. İlk seferde Google'da kendine ait ücretsiz bir erişim dosyası oluşturman gerekir.</p>
-        <details>
-          <summary>Dosya nasıl oluşturulur?</summary>
-          <ol>
-            <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Yeni bir proje oluştur</a>, adı fark etmez.</li>
-            <li><a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> sayfasında Etkinleştir'e bas.</li>
-            <li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> sayfasında kurulumu yap. Kitle olarak Harici'yi seç, sonra Kitle sayfasında kendi e-postanı test kullanıcısı ekle.</li>
-            <li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">İstemciler</a> sayfasında türü Masaüstü uygulaması olan bir istemci oluştur ve JSON dosyasını indir.</li>
-            <li>Dosyayı aşağıdan seç. Google "doğrulanmamış uygulama" uyarısı verirse bu senin kendi projen olduğu içindir, Devam'a bas.</li>
-          </ol>
-        </details>
+        <h2>Google hesabınla oturum aç</h2>
+        <p>Açılan pencerede YouTube'a her zamanki gibi giriş yap. Kanalların alınınca pencere kendiliğinden kapanır. Şifren yalnızca Google'a gider.</p>
         <div class="row">
-          <label class="button">JSON dosyasını seç<input id="client-file" type="file" accept=".json,application/json"></label>
-          <button id="connect-google" class="button" type="button" hidden>Bağlan ve eşitle</button>
+          <button id="login" class="button" type="button">Oturum aç</button>
+          <button id="logout" class="text" type="button" hidden>Oturumu kapat</button>
         </div>
-        <p id="google-status" role="status"></p>
+        <p id="login-status" role="status"></p>
       </div>
       <div>
         <h2>Abonelik dosyasından aktar</h2>
-        <p>Geliştirici ayarı gerektirmez. <a href="https://takeout.google.com/settings/takeout/custom/youtube" target="_blank" rel="noopener">Google Takeout</a>'ta yalnızca abonelikleri dışa aktar, gelen CSV dosyasını buradan seç.</p>
+        <p>Oturum açmak istemezsen: <a href="https://takeout.google.com/settings/takeout/custom/youtube" target="_blank" rel="noopener">Google Takeout</a>'ta yalnızca abonelikleri dışa aktar, gelen CSV dosyasını buradan seç.</p>
         <div class="row"><label class="button">CSV dosyasını seç<input id="csv-file" type="file" accept=".csv,text/csv"></label></div>
         <p id="csv-status" role="status"></p>
       </div>
@@ -85,10 +75,9 @@
 </aside>
 
 <footer id="player" aria-label="Oynatıcı" hidden>
-  <audio id="audio" preload="auto"></audio>
+  <div id="video"><iframe id="frame" title="YouTube oynatıcısı" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
   <div class="now">
-    <img id="now-cover" alt="">
-    <div><p id="now-title"></p><p id="now-meta"></p></div>
+    <div><p id="now-title"></p><p id="now-meta"></p><a id="now-link" target="_blank" rel="noopener" hidden>YouTube'da aç</a></div>
   </div>
   <div class="transport">
     <div class="keys">
@@ -101,6 +90,7 @@
   <div class="extras">
     <input id="volume" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Ses seviyesi">
     <div id="now-actions" class="actions"></div>
+    <button id="close" type="button" aria-label="Oynatıcıyı kapat"><svg viewBox="0 0 24 24"><path d="M6 4.6 12 10.6l6-6L19.4 6l-6 6 6 6-1.4 1.4-6-6-6 6L4.6 18l6-6-6-6z"/></svg></button>
   </div>
 </footer>
 <script src="app.js"></script>

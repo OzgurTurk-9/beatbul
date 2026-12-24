@@ -14,7 +14,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import beat_core as core
-from dinle import Streams
 from kanallar import Channels, is_channel_id
 
 FOLDER = Path.home() / "Music" / "Beatler"
@@ -23,7 +22,7 @@ UI = Path(__file__).with_name("ui")
 STATIC = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
           "/app.js": ("app.js", "text/javascript")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-       "img-src https://i.ytimg.com; media-src 'self'; "
+       "img-src https://i.ytimg.com; frame-src https://www.youtube.com; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
@@ -123,7 +122,6 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.settings = Settings(settings_file)
         self.jobs = Jobs(self.settings)
-        self.streams = Streams()
         self.channels = Channels(settings_file.with_name("kanallar.json"))
         self.pick_folder = None  # pencere açılınca uygulama.py atar
         self.token = secrets.token_urlsafe(24)
@@ -132,7 +130,7 @@ class Server(ThreadingHTTPServer):
         self.last_seen = time.monotonic()
 
     def handle_error(self, request, client_address):
-        pass  # ileri sarınca oynatıcı bağlantıyı yarıda keser; bu bir hata değil
+        pass  # pencere kapanırken yarıda kesilen istekler hata değil
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -148,7 +146,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", CSP)
-        self.send_header("Referrer-Policy", "no-referrer")
+        # YouTube oynatıcısı, kaynağı bildirilmeyen sayfalarda açılmıyor.
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.end_headers()
         self.wfile.write(body)
 
@@ -162,33 +161,6 @@ class Handler(BaseHTTPRequestHandler):
         return not api or secrets.compare_digest(
             self.headers.get("X-Token", "").encode(), self.server.token.encode())
 
-    def _stream(self, query: dict) -> None:
-        # <audio> başlık gönderemediği için anahtar adreste gelir.
-        if not secrets.compare_digest(query.get("t", [""])[0].encode(), self.server.token.encode()):
-            return self._json({"error": "Erişim yok."}, 403)
-        video = query.get("id", [""])[0]
-        if not core.is_video_id(video):
-            return self._json({"error": "Geçersiz istek."}, 400)
-        try:
-            body, content_range, kind = self.server.streams.read(video, self.headers.get("Range"))
-        except core.BeatError as exc:
-            return self._json({"error": str(exc)}, 502)
-        self.send_response(206)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Content-Range", content_range)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _google_return(self, query: dict) -> None:
-        done = self.server.channels.finish(query)
-        text = ("Kanalların alındı. Bu sekmeyi kapatıp Beat İndirici'ye dönebilirsin." if done
-                else "Bağlantı tamamlanamadı. Ayrıntı Beat İndirici penceresinde.")
-        self._send(200, f'<!DOCTYPE html><html lang="tr"><meta charset="utf-8"><title>Beat İndirici</title><p>{text}'.encode(),
-                   "text/html")
-
     def do_GET(self):
         url = urlparse(self.path)
         api = url.path.startswith("/api/")
@@ -196,10 +168,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "Erişim yok."}, 403)
         self.server.last_seen = time.monotonic()
         query = parse_qs(url.query)
-        if url.path == "/stream":
-            return self._stream(query)
-        if url.path == "/" and "state" in query:
-            return self._google_return(query)
         if url.path in STATIC:
             name, kind = STATIC[url.path]
             body = (UI / name).read_text(encoding="utf-8").replace("{{TOKEN}}", self.server.token)
@@ -247,10 +215,10 @@ class Handler(BaseHTTPRequestHandler):
                 channels.add({data["follow"]: str(data.get("title") or data["follow"])[:200]})
             elif is_channel_id(data.get("unfollow")):
                 channels.remove(data["unfollow"])
-            elif data.get("connect"):
-                if isinstance(data.get("client"), str):
-                    channels.set_client(data["client"])
-                channels.connect(self.server.url)
+            elif data.get("login"):
+                channels.log_in()
+            elif data.get("logout"):
+                channels.log_out()
             else:
                 return self._json({"error": "Geçersiz istek."}, 400)
         except core.BeatError as exc:

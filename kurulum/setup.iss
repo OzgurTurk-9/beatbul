@@ -46,6 +46,9 @@ Name: "{autodesktop}\Beat İndirici"; Filename: "{app}\Baslat.bat"; IconFilename
 [Run]
 Filename: "{app}\Baslat.bat"; Description: "Beat İndirici'yi aç"; Flags: runasoriginaluser postinstall nowait skipifsilent shellexec
 
+[InstallDelete]
+Type: files; Name: "{app}\dinle.py"
+
 [UninstallDelete]
 ; Ayarlar ve takip edilen kanallar kalır.
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\venv"
@@ -53,6 +56,7 @@ Type: filesandordirs; Name: "{localappdata}\BeatIndirici\python"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\cache"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\uygulama"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\eklenti-tarayici"
+Type: filesandordirs; Name: "{localappdata}\BeatIndirici\youtube-oturum"
 
 [Code]
 { Parçalar yönetici hesabına değil, kurulumu başlatan kullanıcıya iner. }

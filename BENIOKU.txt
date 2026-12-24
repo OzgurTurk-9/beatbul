@@ -4,7 +4,7 @@ BEAT İNDİRİCİ
 2. Baslat.bat dosyasına çift tıkla. İlk açılış daha uzun sürer.
 3. Kapağa basınca beat indirilmeden çalar. Boşluk: çal/duraklat, sağ/sol ok: 5 saniye.
 4. WAV veya MP3 düğmesi beat'i indirir. Klasör ayarı İndirilenler panelinde.
-5. Kanallarım bölümünde abone olduğun kanalların yeni beat'lerini görürsün.
+5. Kanallarım bölümünde Google hesabınla oturum aç, abone olduğun kanalların yeni beat'leri gelsin.
 
 FL STUDIO'DA OTOMATİK TEMPO
 - Yalnızca WAV'da çalışır; FL Studio MP3'ten tempo okumaz.

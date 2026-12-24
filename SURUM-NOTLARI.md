@@ -1,4 +1,8 @@
-**0.5.1:** Kurulumdan sonra çıkan "güvenilmeyen bir bağlama noktası" (448) hatası düzeltildi. Setup, parçalar hazırlanamazsa artık bunu söylüyor.
+**0.6.0**
+
+- Beat'ler artık YouTube'un kendi oynatıcısıyla çalıyor. 403 hatası veren eski dinleme yöntemi kaldırıldı.
+- Kanallarım bölümünde doğrudan Google hesabınla oturum açabilirsin. JSON dosyası gerekmiyor.
+- 0.5.0'da kurulumdan sonra çıkan "güvenilmeyen bir bağlama noktası" (448) hatası düzeltildi.
 
 Tek setup hem Windows uygulamasını hem FL Studio eklentisini (VST3) kurar.
 
