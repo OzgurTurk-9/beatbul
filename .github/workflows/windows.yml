@@ -58,7 +58,7 @@ jobs:
         run: |
           $root = "$env:LOCALAPPDATA\BeatIndirici"
           & "$root\uv.exe" pip install --quiet --python "$root\venv\Scripts\python.exe" pytest
-          $exe = Get-ChildItem build\SenkronDene_artefacts -Recurse -Filter "Senkron Dene.exe" | Select-Object -First 1
+          $exe = Get-ChildItem build\SenkronDene_artefacts -Recurse -Filter "SenkronDene.exe" | Select-Object -First 1
           & "$env:LOCALAPPDATA\BeatIndirici\venv\Scripts\python.exe" -X utf8 ci\senkron_dene.py $exe.FullName
       - name: Eklenti penceresini açıp kapat
         shell: powershell
