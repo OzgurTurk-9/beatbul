@@ -242,7 +242,7 @@ function onFile(input, use) {
 const PLAY = "M7 4v16l13-8z", PAUSE = "M6 4h4v16H6zM14 4h4v16h-4z";
 const YOUTUBE = "https://www.youtube.com";
 let frame = $("frame");
-let player = { time: 0, length: 0, playing: false, ready: false, failed: false };
+let player = { time: 0, length: 0, playing: false, ready: false, failed: 0 };
 let seeking = false, hello = 0;
 
 function icon(path) {
@@ -258,7 +258,7 @@ const command = (func, ...args) => tell({ event: "command", func, args });
 
 function listen(video) {
   current = video;
-  player = { time: 0, length: video.duration || 0, playing: false, ready: false, failed: false };
+  player = { time: 0, length: video.duration || 0, playing: false, ready: false, failed: 0 };
   $("player").hidden = false;
   $("player").classList.add("loading");
   document.body.classList.add("playing");
@@ -313,10 +313,10 @@ function stateChanged(state) {
 }
 
 function failed(code) {
-  player.failed = true;
+  player.failed = code;
   player.playing = false;
   $("player").classList.remove("loading");
-  $("now-meta").textContent = code === 101 || code === 150 ? "Sahibi bu videonun burada oynatılmasına izin vermiyor."
+  $("now-meta").textContent = code === 101 || code === 150 ? "YouTube bu videonun burada oynatılmasına izin vermiyor."
     : code === 100 ? "Bu video kaldırılmış veya gizli." : `YouTube bu videoyu oynatamadı (${code}).`;
   $("now-meta").classList.add("bad");
   $("now-link").hidden = false;

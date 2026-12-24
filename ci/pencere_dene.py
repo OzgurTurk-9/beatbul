@@ -38,7 +38,11 @@ def try_all(app, youtube):
     else:
         app.run_js("document.querySelector('.card .cover').click(); 1")
         ready = until(app, "player.ready && 1", 40)
-        time.sleep(8)
+        # Tek bir kapalı video mu, yoksa bütün oynatmalar mı engelli?
+        for index in range(-1, 6):  # -1: YouTube'un kendi örnek videosu
+            app.run_js("listen({id: 'M7lc1UVf-VE', title: 'ornek', channel: '', duration: 0}); 1" if index < 0 else f"listen(shown[{index}]); 1")
+            time.sleep(6)
+            print(index, json.dumps(app.run_js("({ ...player, id: current?.id })")))
         state = app.run_js("({ ...player, note: document.querySelector('#now-meta').textContent })")
         print("oynatici:", json.dumps(state, ensure_ascii=False))
         if not ready:
