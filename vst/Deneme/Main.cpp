@@ -1,5 +1,8 @@
 // Kullanım: "Pencere Dene.exe" EKLENTİ.vst3 GÜNLÜK. Pencereyi üç kez açıp kapatır, anları günlüğe yazar.
 #include <juce_audio_processors/juce_audio_processors.h>
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 using namespace juce;
 
@@ -57,13 +60,22 @@ private:
     // Sayfa gerçekten görünüyor mu: ekranda pencerenin olduğu yerin renkleri.
     void snapshot()
     {
-        const auto image = Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
-                         ? createSnapshotOfNativeWindow (window->getPeer()->getNativeHandle()) : Image();
-        std::map<uint32, int> colours;
-        for (int y = 0; y < image.getHeight(); y += 3)
-            for (int x = 0; x < image.getWidth(); x += 3)
-                ++colours[image.getPixelAt (x, y).getARGB() & 0xffffff];
-        note ("goruntu " + String (image.getWidth()) + "x" + String (image.getHeight()) + " renk " + String ((int) colours.size()));
+        RECT r;
+        GetWindowRect ((HWND) window->getPeer()->getNativeHandle(), &r);
+        const int width = r.right - r.left, height = r.bottom - r.top;
+        auto screen = GetDC (nullptr);
+        auto copy = CreateCompatibleDC (screen);
+        auto bitmap = CreateCompatibleBitmap (screen, width, height);
+        SelectObject (copy, bitmap);
+        BitBlt (copy, 0, 0, width, height, screen, r.left, r.top, SRCCOPY);
+        std::map<COLORREF, int> colours;
+        for (int y = 60; y < height - 20; y += 2)
+            for (int x = 20; x < width - 20; x += 2)
+                ++colours[GetPixel (copy, x, y)];
+        DeleteDC (copy);
+        DeleteObject (bitmap);
+        ReleaseDC (nullptr, screen);
+        note ("goruntu " + String (width) + "x" + String (height) + " renk " + String ((int) colours.size()));
     }
 
     void note (const String& text) { log.appendText (String (Time::currentTimeMillis()) + " " + text + "\n"); }
