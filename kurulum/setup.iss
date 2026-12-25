@@ -48,6 +48,8 @@ Filename: "{app}\Baslat.bat"; Description: "Beat İndirici'yi aç"; Flags: runas
 
 [InstallDelete]
 Type: files; Name: "{app}\dinle.py"
+Type: files; Name: "{app}\senkron.py"
+Type: files; Name: "{localappdata}\BeatIndirici\uygulama\senkron.py"
 
 [UninstallDelete]
 ; Ayarlar ve takip edilen kanallar kalır.

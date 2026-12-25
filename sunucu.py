@@ -1,6 +1,6 @@
 """Penceresiz sunucu: FL Studio eklentisi arayüzü bunun üzerinden gösterir.
 
-Adresini ve anahtarını verilen dosyaya yazar ve eklentiyi çalıştıran program kapanınca kendisi de kapanır.
+Adresini verilen dosyaya yazar ve eklentiyi çalıştıran program kapanınca kendisi de kapanır.
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def main() -> None:
     server.pick_folder = pick_folder
     threading.Thread(target=server.serve_forever, daemon=True).start()
     temp = args.adres.with_suffix(".tmp")
-    temp.write_text(f"{server.url}\n{server.token}", encoding="ascii")
+    temp.write_text(server.url, encoding="ascii")
     temp.replace(args.adres)
     wait_for_exit(args.ebeveyn)
     os._exit(0)

@@ -1,4 +1,4 @@
-"""İndirilmiş beat'i projeye uydurur (tempo ve ton) ve YouTube beat'inden boşluksuz döngü keser.
+"""İndirilmiş beat'in tonunu değiştirir ve YouTube beat'inden boşluksuz döngü keser.
 
 Uzun işler arka planda yapılır; soran taraf hazır olana kadar yeniden sorar.
 """
@@ -31,7 +31,7 @@ TONE_FOLDER = "Tonu değişenler"
 _WRITTEN_KEY = re.compile(r" - ([A-G]#?(?:maj|m))(?= |$)")
 
 
-class Sync:
+class Sounds:
     def __init__(self, folder: Path):
         self.folder = folder
         self.store = Store(folder)
@@ -60,16 +60,6 @@ class Sync:
 
     # İşler
 
-    def _play(self, path: str, bpm: float, semitones: int, rate: int) -> dict:
-        """Projenin temposunda ve seçilen tonda WAV; start: ilk ölçü başının bu dosyadaki saniyesi."""
-        source = Path(path)
-        own, start = self.grid(source)
-        speed = stretch(own, bpm)
-        file = self._file("senkron", source, f"{speed:.6f} {semitones} {rate}")
-        if not file.exists():
-            _convert(source, file, speed, semitones, rate, "pcm_s24le")
-        return {"file": str(file), "start": start / speed, "bpm": round(own, 2), "speed": round(speed, 4)}
-
     def _tone(self, path: str, semitones: int) -> dict:
         """Tonu değişmiş, temposu aynı WAV. Sürüklenince target'a kopyalanır; denenen her ton klasörü doldurmaz."""
         source = Path(path)
@@ -79,7 +69,7 @@ class Sync:
                 bpm = self.grid(source)[0]
             except core.BeatError:
                 bpm = None
-            _convert(source, file, 1.0, semitones, 44100, "pcm_s24le", bpm)
+            _shift(source, file, semitones, bpm)
         return {"file": str(file), "target": str(source.parent / TONE_FOLDER / f"{tone_name(source.stem, semitones)}.wav")}
 
     def _loop(self, video: str, start: float, end: float) -> dict:
@@ -131,11 +121,6 @@ def _stamp(source: Path) -> tuple:
     return str(source), stat.st_mtime_ns, stat.st_size
 
 
-def stretch(own: float, project: float) -> float:
-    """Hız oranı. 70 ile 140 aynı ritimdir: en az esneten yarım, tam veya iki kat seçilir."""
-    return min((project * k / own for k in (0.5, 1, 2)), key=lambda r: abs(np.log2(r)))
-
-
 def snap(start: float, end: float, bar: float, first: float, length: float) -> tuple[float, int]:
     """Bölümün başını en yakın ölçüye, uzunluğunu sığan en uzun 4, 8 veya 16 ölçüye oturtur."""
     room = int((length - first) / bar + 0.02)  # şarkıdaki tam ölçü sayısı
@@ -164,13 +149,12 @@ def _run(*args) -> bytes:
     return result.stdout
 
 
-def _convert(source: Path, target: Path, speed: float, semitones: int, rate: int, codec: str, bpm: float | None = None) -> None:
-    change = []
-    if abs(speed - 1) > 1e-6 or semitones:
-        change = ["-af", f"rubberband=tempo={speed:.9f}:pitch={2 ** (semitones / 12):.9f}:pitchq=quality:channels=together"]
+def _shift(source: Path, target: Path, semitones: int, bpm: float | None) -> None:
     temp = target.with_suffix(f".{threading.get_ident()}.part")
     try:
-        _run("-i", source, "-map", "0:a:0", "-map_metadata", "-1", *change, "-ar", rate, "-ac", 2, "-c:a", codec, "-f", "wav", temp)
+        _run("-i", source, "-map", "0:a:0", "-map_metadata", "-1",
+             "-af", f"rubberband=pitch={2 ** (semitones / 12):.9f}:pitchq=quality:channels=together",
+             "-ar", 44100, "-ac", 2, "-c:a", "pcm_s24le", "-f", "wav", temp)
         if bpm:
             write_tempo(temp, bpm)
         temp.replace(target)

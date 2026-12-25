@@ -617,10 +617,10 @@ function renderJobs() {
       const open = el("button", "text", "Klasörde göster");
       open.addEventListener("click", () => openFolder(job.id));
       if (plugin) {
-        const play = el("button", "text", "Projede çal");
-        play.addEventListener("click", () => playInProject(job));
+        const tone = el("button", "text", "Tonu değiştir");
+        tone.addEventListener("click", () => openTone(job));
         const both = el("span", "links");
-        both.append(play, open);
+        both.append(tone, open);
         line.append(both);
       } else line.append(open);
     } else line.append(el("span", job.state === "failed" ? "bad" : "", jobStatus(job)));
@@ -643,10 +643,7 @@ async function poll() {
   clearTimeout(pollTimer);
   let active = false;
   try {
-    const waiting = new Set(jobs.filter((j) => j.state === "queued" || j.state === "running").map((j) => `${j.video} ${j.format}`));
     jobs = await api("/api/jobs");
-    // Yeni inen beat, "Projede çal"a basılınca bekletmesin diye projenin temposuna şimdiden hazırlanır.
-    if (plugin) for (const j of jobs) if (j.state === "done" && waiting.has(`${j.video} ${j.format}`)) plugin.emitEvent("hazirla", { path: j.path });
     active = jobs.some((j) => j.state === "queued" || j.state === "running");
     const now = JSON.stringify(jobs);
     if (now !== lastJobs) { lastJobs = now; renderJobs(); updateButtons(); }
@@ -684,97 +681,61 @@ if (plugin) {
   });
 }
 
-/* Projede çalma: sesi eklenti çalar; sayfa hangi beat'in, hangi tonda çalınacağını söyler */
+/* Ton değiştirme: tonu değişmiş dosyayı sunucu hazırlar, FL Studio'ya eklenti sürükletir */
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-let sync = null, toneTimer = 0, gainTimer = 0;
+let toned = null, toneTimer = 0;
 
-function playInProject(job) {
-  sync = { path: job.path, title: job.title, info: job.info, semitones: 0, shift: 0, gain: Number($("sync-gain").value) };
-  if (player.playing) toggle();  // YouTube önizlemesi üstüne binmesin
-  sendSync();
-  prepareDrag();
+function openTone(job) {
+  toned = { path: job.path, title: job.title, info: job.info, semitones: 0 };
+  prepareTone();
 }
 
-function sendSync() {
-  plugin.emitEvent("senkron", sync || { path: "" });
-  showSync({ state: sync ? "working" : "" });
-}
-
-function showSync(status) {
-  $("sync").hidden = !sync;
-  if (!sync) return;
-  const key = /([A-G]#?)(maj|m)(?![a-z])/.exec(sync.info || "");
-  const now = key ? NOTES[(NOTES.indexOf(key[1]) + sync.semitones + 12) % 12] + key[2] : "";
-  const signed = (n) => (n > 0 ? "+" : "") + String(n).replace("-", "−");
-  $("sync-title").textContent = $("sync-title").title = sync.title;
-  $("tone").textContent = sync.semitones ? `${signed(sync.semitones)}${now && ` (${now})`}` : now || "0";
-  $("shift").textContent = signed(sync.shift);
-  $("tone-down").disabled = sync.semitones <= -12;
-  $("tone-up").disabled = sync.semitones >= 12;
-  $("sync-gain").value = sync.gain;
-  fill($("sync-gain"));
-  if (status.state === undefined) return;
-  const bpm = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
-  $("sync-state").classList.toggle("bad", status.state === "failed");
-  $("sync-state").textContent = status.state === "failed" ? status.error
-    : status.state === "ready" ? `${bpm(status.beatBpm)} → ${bpm(status.projectBpm)} BPM. FL Studio'da Play'e bas.`
-    : status.projectBpm === 0 ? "FL Studio'nun temposu bekleniyor…" : "Projenin temposuna hazırlanıyor…";
-}
-
-function changeSync(change) {
-  Object.assign(sync, change);
-  sendSync();
-  if ("semitones" in change) prepareDrag();
+function changeTone(step) {
+  toned.semitones += step;
+  prepareTone();
 }
 
 // Tonu değişen dosya hazır olana kadar sürükleme kapalı kalır.
-function prepareDrag() {
+function prepareTone() {
   clearTimeout(toneTimer);
-  const button = $("sync-drag"), mine = sync, tone = sync.semitones;
-  const ready = (path, target, text) => {
+  $("tone-bar").hidden = !toned;
+  if (!toned) return;
+  const mine = toned, tone = toned.semitones, button = $("tone-drag");
+  const key = /([A-G]#?)(maj|m)(?![a-z])/.exec(mine.info || "");
+  const moved = key ? NOTES[(NOTES.indexOf(key[1]) + tone + 12) % 12] + key[2] : "";
+  const signed = (tone > 0 ? "+" : "") + String(tone).replace("-", "−");
+  $("tone-title").textContent = $("tone-title").title = mine.title;
+  $("tone").textContent = tone ? signed + (moved && ` (${moved})`) : moved || "0";
+  $("tone-down").disabled = tone <= -12;
+  $("tone-up").disabled = tone >= 12;
+
+  const show = (path, target, label, state, bad = false) => {
     Object.assign(button.dataset, { path, target });
     button.disabled = !path;
-    button.textContent = text;
+    button.textContent = label;
     button.title = path ? "FL Studio'ya sürükle" : "";
+    $("tone-state").textContent = state;
+    $("tone-state").classList.toggle("bad", bad);
   };
-  if (!tone) return ready(mine.path, "", "Sürükle");
-  ready("", "", "Hazırlanıyor…");
+  if (!tone) return show(mine.path, "", "Sürükle", "Yarım ton yarım ton değiştir, sonra Playlist'e sürükle.");
+  show("", "", "Hazırlanıyor…", "Yeni ton hazırlanıyor…");
+  const current = () => toned === mine && mine.semitones === tone;
   const ask = async () => {
     try {
       const made = await api("/api/tone", { path: mine.path, semitones: tone });
-      if (sync !== mine || sync.semitones !== tone) return;
-      if (made.state === "ready") return ready(made.file, made.target, "Bu tonda sürükle");
+      if (!current()) return;
+      if (made.state === "ready") return show(made.file, made.target, "Bu tonda sürükle", "Hazır, Playlist'e sürükle.");
       toneTimer = setTimeout(ask, 500);
     } catch (error) {
-      if (sync === mine && sync.semitones === tone) { ready("", "", "Hazırlanamadı"); button.title = error.message; }
+      if (current()) show("", "", "Hazırlanamadı", error.message, true);
     }
   };
   toneTimer = setTimeout(ask, 700);
 }
 
-if (plugin) {
-  plugin.addEventListener("senkronDurum", (status) => {
-    const theirs = status.choice;
-    // Proje açılınca seçim eklentiden gelir; sonrasında sayfadaki geçerlidir.
-    if (!sync && theirs?.path) {
-      sync = { title: "", info: "", semitones: 0, shift: 0, gain: 0.8, ...theirs };
-      prepareDrag();
-    }
-    if (sync && theirs?.path === sync.path && theirs.semitones === sync.semitones) showSync(status);
-  });
-  $("tone-down").addEventListener("click", () => changeSync({ semitones: sync.semitones - 1 }));
-  $("tone-up").addEventListener("click", () => changeSync({ semitones: sync.semitones + 1 }));
-  $("shift-back").addEventListener("click", () => changeSync({ shift: sync.shift - 1 }));
-  $("shift-on").addEventListener("click", () => changeSync({ shift: sync.shift + 1 }));
-  $("sync-gain").addEventListener("input", () => {
-    sync.gain = Number($("sync-gain").value);
-    fill($("sync-gain"));
-    clearTimeout(gainTimer);
-    gainTimer = setTimeout(() => sync && plugin.emitEvent("senkron", sync), 60);
-  });
-  $("sync-close").addEventListener("click", () => { sync = null; clearTimeout(toneTimer); sendSync(); });
-  plugin.emitEvent("senkronSor", {});
-}
+$("tone-down").addEventListener("click", () => changeTone(-1));
+$("tone-up").addEventListener("click", () => changeTone(1));
+$("tone-close").addEventListener("click", () => { toned = null; prepareTone(); });
 
 /* Olaylar */
 $("search").addEventListener("submit", (event) => {

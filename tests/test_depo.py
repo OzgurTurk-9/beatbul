@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parent)]
 import beat_core as core, depo
-from test_senkron import ID, save
+from test_sesler import ID, save
 from test_analiz import beat
 
 

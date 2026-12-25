@@ -1,3 +1,8 @@
+**0.9.2**
+
+- FL Studio eklentisi: "Projede çal" kaldırıldı.
+- FL Studio eklentisi: ton değiştirip sürüklemek için İndirilenler'de "Tonu değiştir" düğmesi var.
+
 **0.9.1**
 
 - Uygulama güncelleme kontrolünü beklemeden açılır. Güncelleme arka planda iner ve bir sonraki açılışta geçerli olur.

@@ -37,25 +37,24 @@ nav button:hover, nav [aria-current] { color: var(--text); }
 #toggle-jobs:hover, #toggle-jobs[aria-expanded=true] { color: var(--text); }
 #count { display: inline-block; min-width: 20px; margin-left: 4px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 13px; text-align: center; }
 
-#sync { position: sticky; top: 76px; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; padding: 12px 32px; background: var(--raised); border-block: 1px solid var(--line); }
-body.jobs-open #sync { margin-right: 340px; }
-.sync-name { flex: 1 1 220px; min-width: 0; }
-.sync-name p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sync-title { font-weight: 600; }
-#sync-state { color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
-#sync-state.bad { color: var(--bad); white-space: normal; }
+#tone-bar { position: sticky; top: 76px; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; padding: 12px 32px; background: var(--raised); border-block: 1px solid var(--line); }
+body.jobs-open #tone-bar { margin-right: 340px; }
+.tone-name { flex: 1 1 220px; min-width: 0; }
+.tone-name p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tone-title { font-weight: 600; }
+#tone-state { color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+#tone-state.bad { color: var(--bad); white-space: normal; }
 .group { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .group span { margin-right: 4px; color: var(--muted); font-size: 13.5px; }
 .group button { width: 28px; height: 28px; border-radius: 50%; background: var(--hover); font-size: 17px; line-height: 1; }
 .group button:hover { background: var(--line); }
 .group output { min-width: 34px; text-align: center; font-weight: 600; white-space: nowrap; }
 #tone { min-width: 84px; }
-#sync-gain { --track: var(--muted); width: 90px; }
-#sync-drag { padding: 6px 16px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 13.5px; font-weight: 600; }
-#sync-drag:disabled { background: var(--hover); color: var(--muted); cursor: default; }
-#sync-close { width: 32px; height: 32px; }
-#sync-close svg { width: 18px; fill: var(--muted); vertical-align: middle; }
-#sync-close:hover svg { fill: var(--text); }
+#tone-drag { padding: 6px 16px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: 13.5px; font-weight: 600; }
+#tone-drag:disabled { background: var(--hover); color: var(--muted); cursor: default; }
+#tone-close { width: 32px; height: 32px; }
+#tone-close svg { width: 18px; fill: var(--muted); vertical-align: middle; }
+#tone-close:hover svg { fill: var(--text); }
 
 main { padding: 16px 32px 40px; max-width: 1760px; margin: 0 auto; }
 body.jobs-open main { margin-right: 340px; }
