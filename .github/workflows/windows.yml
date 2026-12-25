@@ -4,11 +4,33 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  hazir:
+    # main'e gelen commit başka bir dalda derlenip denendiyse yeniden derlenmez, oradaki setup yayınlanır.
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.bul.outputs.run }}
+    steps:
+      - id: bul
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows.yml/runs?head_sha=$GITHUB_SHA&status=success&event=push" --jq '[.workflow_runs[].id][0] // empty')
+          if [ -n "$run" ]; then
+            adet=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=setup" --jq '[.artifacts[]|select(.expired|not)]|length')
+            [ "$adet" -gt 0 ] || run=
+          fi
+          echo "Hazır derleme: ${run:-yok}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: hazir
+    if: needs.hazir.outputs.run == ''
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -27,13 +49,26 @@ jobs:
         shell: powershell
         run: |
           & "$env:LOCALAPPDATA\BeatIndirici\venv\Scripts\python.exe" -X utf8 ci\youtube_dene.py
+      # JUCE'nin derlenmiş hâli saklanır; sonraki çalışmalarda yalnızca değişen dosyalar derlenir.
+      - uses: actions/cache/restore@v4
+        with:
+          path: build
+          key: eklenti-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: eklenti-
       - name: Eklentiyi derle
         shell: pwsh
         run: |
-          nuget install Microsoft.Web.WebView2 -Source https://api.nuget.org/v3/index.json -OutputDirectory "$env:RUNNER_TEMP\webview2"
-          cmake -S vst -B build -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:RUNNER_TEMP\webview2"
+          if (-not (Test-Path build\webview2)) {
+            nuget install Microsoft.Web.WebView2 -Source https://api.nuget.org/v3/index.json -OutputDirectory build\webview2
+          }
+          cmake -S vst -B build -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$pwd\build\webview2"
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - uses: actions/cache/save@v4
+        with:
+          path: build
+          key: eklenti-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Setup dosyasını oluştur
         shell: pwsh
         run: |
@@ -76,6 +111,8 @@ jobs:
           if-no-files-found: error
 
   pencere:
+    needs: hazir
+    if: needs.hazir.outputs.run == ''
     # Sonucu bağlayıcı değil: YouTube, GitHub makinelerini engelleyebiliyor.
     runs-on: windows-latest
     timeout-minutes: 15
@@ -92,11 +129,12 @@ jobs:
 
   release:
     # SURUM dosyasındaki sürüm henüz yayınlanmadıysa yayınlar.
-    if: github.ref == 'refs/heads/main'
-    needs: windows
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.windows.result == 'success' || needs.hazir.outputs.run != '') }}
+    needs: [hazir, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -106,6 +144,8 @@ jobs:
         with:
           name: setup
           path: cikti
+          run-id: ${{ needs.hazir.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - run: |
           tag="v$(tr -d '[:space:]' < SURUM)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag zaten yayında"; exit 0; fi

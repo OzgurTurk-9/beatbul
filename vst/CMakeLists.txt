@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../SURUM" SURUM LIMIT_COUNT 1)
-project(BeatIndirici VERSION ${SURUM} LANGUAGES C CXX)
+# Uygulamanın sürümü SURUM dosyasında. Buradaki sabit: değişirse JUCE'nin tamamı baştan derlenir.
+project(BeatIndirici VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
