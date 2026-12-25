@@ -6,5 +6,5 @@ YouTube'da beat arayan, indirmeden dinleten ve FL Studio'ya hazır WAV/MP3 olara
 - `sunucu.py`: eklentinin kullandığı penceresiz sürüm.
 - `vst/`: JUCE ile yazılmış eklenti. `.github/workflows/windows.yml` derler ve test eder.
 - `kurulum/`: uygulamayı ve eklentiyi kuran setup.exe (Inno Setup).
-- Yeni sürüm: `SURUM` ve `SURUM-NOTLARI.md` dosyalarını değiştirip `main` dalına gönder; testler geçince release kendiliğinden yayınlanır.
+- Yeni sürüm: `SURUM` ve `SURUM-NOTLARI.md` dosyalarını değiştirip önce `deneme` dalına gönder. Testler geçince aynı commit'i `main` dalına gönder: yeniden derlenmez, denenmiş setup yayınlanır. JUCE'nin derlenmiş hâli dal başına saklanır, bu yüzden hep aynı deneme dalını kullan.
 - `tests/`: `pytest tests`
