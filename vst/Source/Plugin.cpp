@@ -313,6 +313,16 @@ public:
         report();
     }
 
+    // Yeni inen beat'i projenin temposuna şimdiden hazırlatır; "Projede çal"a basılınca beklenmez.
+    void prepare (const String& path)
+    {
+        const Wanted soon { path, 0, player.hostBpm, getSampleRate() };
+        if (backend == nullptr || path.isEmpty() || soon.bpm <= 0 || soon.rate <= 0)
+            return;
+        if (const auto address = backend->get().getAddress(); address.isNotEmpty())
+            requests.addJob ([soon, address, token = backend->get().getToken()] { post (soon, address, token); });
+    }
+
     void report()
     {
         if (page == nullptr)
@@ -416,8 +426,8 @@ private:
         report();
     }
 
-    // Sunucuya sorar; hazırsa sesi okur. Hepsi boşsa daha hazır değil.
-    static std::tuple<std::shared_ptr<const SyncClip>, String, double> ask (const Wanted& w, const String& address, const String& token)
+    // Sunucudan sesi ister; sunucu hazırlamaya başlar ve durumu hemen döner.
+    static var post (const Wanted& w, const String& address, const String& token)
     {
         auto* body = new DynamicObject();
         body->setProperty ("path", w.path);
@@ -428,9 +438,13 @@ private:
             .createInputStream (URL::InputStreamOptions (URL::ParameterHandling::inPostData)
                 .withExtraHeaders ("X-Token: " + token + "\r\nContent-Type: application/json")
                 .withConnectionTimeoutMs (4000));
-        if (stream == nullptr)
-            return {};
-        const auto reply = JSON::parse (stream->readEntireStreamAsString());
+        return stream == nullptr ? var() : JSON::parse (stream->readEntireStreamAsString());
+    }
+
+    // Hazırsa sesi okur. Hepsi boşsa daha hazır değil.
+    static std::tuple<std::shared_ptr<const SyncClip>, String, double> ask (const Wanted& w, const String& address, const String& token)
+    {
+        const auto reply = post (w, address, token);
         if (reply["error"].toString().isNotEmpty())
             return { nullptr, reply["error"].toString(), 0 };
         if (reply["state"].toString() != "ready")
@@ -538,6 +552,7 @@ private:
             .withNativeIntegrationEnabled()
             .withEventListener ("surukle", [] (const var& event) { drag (event["path"].toString(), event["target"].toString()); })
             .withEventListener ("senkron", [&p = beat] (const var& event) { p.load (event); })
+            .withEventListener ("hazirla", [&p = beat] (const var& event) { p.prepare (event["path"].toString()); })
             .withEventListener ("senkronSor", [&p = beat] (const var&) { p.report(); });
 
        #if JUCE_WINDOWS

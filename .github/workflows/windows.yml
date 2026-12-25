@@ -80,6 +80,9 @@ jobs:
       - name: Setup ile kur
         shell: powershell
         run: .\ci\kurulum_dene.ps1 (Get-Item cikti\*.exe).FullName
+      - name: Hızlı açılışı ve arka plan güncellemesini dene
+        shell: powershell
+        run: .\ci\acilis_dene.ps1
       - name: Kurulan eklentiyi pluginval ile sına
         shell: pwsh
         run: |

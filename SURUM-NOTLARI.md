@@ -1,3 +1,10 @@
+**0.9.1**
+
+- Uygulama güncelleme kontrolünü beklemeden açılır. Güncelleme arka planda iner ve bir sonraki açılışta geçerli olur.
+- Aynı beat bir kez iner: döngü, WAV ve MP3 aynı sesi kullanır.
+- Son 10 dakikadaki aramalar yeniden sorulmadan gelir.
+- FL Studio eklentisi: eklentide inen beat, "Projede çal"a basmadan önce projenin temposuna hazırlanır.
+
 **0.9.0**
 
 - FL Studio eklentisi: İndirilenler'deki "Projede çal" ile beat, projenin temposunda ve mikserden geçerek FL Studio'yla birlikte çalar.

@@ -1,6 +1,8 @@
 # Sets up everything in %LOCALAPPDATA%\BeatIndirici, then starts the app.
+# -SadeceKur installs without starting. -Guncelle runs hidden while the app is open: it looks for newer
+# parts and leaves them ready, and the next start switches to them.
 # ASCII only: Windows PowerShell 5.1 misreads UTF-8 files that have no BOM.
-param([switch]$SadeceKur)
+param([switch]$SadeceKur, [switch]$Guncelle)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -12,6 +14,35 @@ $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'
 $env:UV_CACHE_DIR = Join-Path $root 'cache'
 $env:PYTHONUTF8 = '1'
 New-Item -ItemType Directory -Force $root | Out-Null
+
+$list = Join-Path $PSScriptRoot 'requirements.txt'
+$marker = Join-Path $root 'kurulu.txt'     # hash of the list that is fully installed
+$pins = Join-Path $root 'kurulu-surumler.txt'  # exact versions from the last update
+$next = Join-Path $root 'guncel.txt'       # exact versions, downloaded and waiting for the next start
+$hash = (Get-FileHash $list -Algorithm SHA256).Hash
+
+if ($Guncelle) {
+    # Never touches the running app's own files.
+    try { $lock = [IO.File]::Open((Join-Path $root 'guncelle.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch { exit 0 }  # another one is already looking
+    $found = Join-Path $root 'guncel.tmp'
+    $trial = Join-Path $root 'hazirlik'
+    try {
+        & $uv pip compile --quiet --upgrade --no-header --no-annotate --python $python -o $found $list | Out-Null
+        if ($LASTEXITCODE) { exit 1 }
+        $new = Get-Content $found -Raw
+        if ((Test-Path $pins) -and (Get-Content $pins -Raw) -eq $new) { Remove-Item $next -ErrorAction SilentlyContinue; exit 0 }
+        if ((Test-Path $next) -and (Get-Content $next -Raw) -eq $new) { exit 0 }
+        & $uv pip install --quiet --python $python --target $trial -r $found
+        if ($LASTEXITCODE) { exit 1 }
+        Move-Item $found $next -Force
+    }
+    finally {
+        Remove-Item $found, $trial -Recurse -Force -ErrorAction SilentlyContinue
+        $lock.Close()
+    }
+    exit 0
+}
 
 if (-not (Test-Path $uv)) {
     Write-Host 'Ilk kurulum yapiliyor, birkac dakika surebilir...'
@@ -52,13 +83,31 @@ if (-not $ready) {
     if ($LASTEXITCODE) { throw 'Python ortami olusturulamadi.' }
 }
 
-# YouTube changes often, so look for a newer yt-dlp at every start.
-Write-Host 'Guncellemeler kontrol ediliyor...'
-& $uv pip install --quiet --upgrade --python $python -r (Join-Path $PSScriptRoot 'requirements.txt')
-if ($LASTEXITCODE) {
-    & $python -c 'import imageio_ffmpeg, numpy, webview, yt_dlp'
-    if ($LASTEXITCODE) { throw 'Gerekli parcalar kurulamadi. Nedeni yukarida yaziyor.' }
-    Write-Host 'Guncelleme yapilamadi, mevcut surumle devam ediliyor.'
+$installed = $ready -and (Test-Path $marker) -and "$(Get-Content $marker)".Trim() -eq $hash
+if ($installed -and -not $SadeceKur -and (Test-Path $next)) {
+    # Files in use cannot be replaced, so wait for a start with no other window or plugin open.
+    $venvs = (Join-Path $root 'venv') + '\*'
+    $open = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
+        Where-Object { $_.ExecutablePath -like $venvs }
+    if (-not $open) {
+        Remove-Item $marker
+        & $uv pip install --quiet --offline --python $python -r $next
+        $installed = $LASTEXITCODE -eq 0
+        if ($installed) {
+            Move-Item $next $pins -Force
+            Set-Content $marker $hash -Encoding ASCII
+        } else { Remove-Item $next }
+    }
+}
+if (-not $installed -or $SadeceKur) {
+    Write-Host 'Gerekli parcalar kuruluyor...'
+    Remove-Item $marker, $next, $pins -ErrorAction SilentlyContinue
+    & $uv pip install --quiet --upgrade --python $python -r $list
+    if ($LASTEXITCODE) {
+        & $python -c 'import imageio_ffmpeg, numpy, webview, yt_dlp'
+        if ($LASTEXITCODE) { throw 'Gerekli parcalar kurulamadi. Nedeni yukarida yaziyor.' }
+        Write-Host 'Guncelleme yapilamadi, mevcut surumle devam ediliyor.'
+    } else { Set-Content $marker $hash -Encoding ASCII }
 }
 
 # The FL Studio plugin starts the app from this fixed place.
@@ -71,3 +120,6 @@ if ($SadeceKur) { exit 0 }
 # pythonw has no console, so this window can close while the app stays open.
 $pythonw = Join-Path $root 'venv\Scripts\pythonw.exe'
 Start-Process $pythonw -ArgumentList ('"' + (Join-Path $app 'uygulama.py') + '"')
+
+# YouTube changes often, so look for a newer yt-dlp at every start, without keeping the window waiting.
+Start-Process powershell -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Guncelle')

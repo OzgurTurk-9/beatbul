@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import beat_core as core
 from bolumler import Sections
+from depo import Store
 from kanallar import Channels, is_channel_id
 from senkron import TONES, Sync
 
@@ -107,9 +108,10 @@ class History:
 class Jobs:
     """İndirme kuyruğu: aynı anda en fazla iki indirme."""
 
-    def __init__(self, settings: Settings, history: History):
+    def __init__(self, settings: Settings, history: History, store: Store | None = None):
         self.settings = settings
         self.history = history
+        self.store = store
         self._jobs: dict[int, dict] = {}
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
@@ -138,7 +140,7 @@ class Jobs:
         try:
             beat = core.download(f"https://www.youtube.com/watch?v={job['video']}", [job["format"]],
                                  self.settings.folder, lambda ratio: self._set(job, progress=ratio),
-                                 self.settings.detect)
+                                 self.settings.detect, self.store)
             done = {"path": str(beat.files[0]), "info": describe(beat.analysis)}
             try:
                 self.history.add({**{k: job[k] for k in ("video", "title", "format")}, **done})
@@ -185,8 +187,8 @@ class Server(ThreadingHTTPServer):
     def __init__(self, settings_file: Path = SETTINGS):
         super().__init__(("127.0.0.1", 0), Handler)
         self.settings = Settings(settings_file)
-        self.jobs = Jobs(self.settings, History(settings_file.with_name("indirilenler.jsonl")))
         self.sync = Sync(settings_file.with_name("ses-onbellek"))
+        self.jobs = Jobs(self.settings, History(settings_file.with_name("indirilenler.jsonl")), self.sync.store)
         self.sections = Sections(settings_file.with_name("bolumler.json"))
         self.channels = Channels(settings_file.with_name("kanallar.json"))
         self.pick_folder = None  # pencere açılınca uygulama.py atar

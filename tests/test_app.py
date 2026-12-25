@@ -34,7 +34,7 @@ def test_rejects_other_sites(app):
 
 
 def test_queue(app, monkeypatch, tmp_path):
-    def fake(url, formats, folder, progress, detect):
+    def fake(url, formats, folder, progress, detect, store):
         progress(0.5); time.sleep(0.1)
         if formats == ["mp3"]:
             raise core.BeatError("olmadı")
@@ -82,7 +82,7 @@ def test_sorting(app, monkeypatch):
         urls.append(url)
         return {"entries": [{"id": k * 11, "title": k, "timestamp": now - d * 86400, "view_count": int(d * 10)} for k, d in ages.items()]}
     monkeypatch.setattr(core, "_extract", fake)
-    core._newest_kept.clear()
+    core._kept.clear()
     names = lambda **k: "".join(v["title"] for v in core.search("x", **k))
     assert names() == "abcd" and names(sort="views") == "cdba"
     assert names(sort="views", period="month") == "dba"  # süzgeçten kaçan eski video elenir

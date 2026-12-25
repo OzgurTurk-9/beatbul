@@ -58,6 +58,9 @@ Type: filesandordirs; Name: "{localappdata}\BeatIndirici\uygulama"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\eklenti-tarayici"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\youtube-oturum"
 Type: filesandordirs; Name: "{localappdata}\BeatIndirici\ses-onbellek"
+Type: filesandordirs; Name: "{localappdata}\BeatIndirici\hazirlik"
+Type: files; Name: "{localappdata}\BeatIndirici\kurulu*.txt"
+Type: files; Name: "{localappdata}\BeatIndirici\guncel*"
 
 [Code]
 { Parçalar yönetici hesabına değil, kurulumu başlatan kullanıcıya iner. }

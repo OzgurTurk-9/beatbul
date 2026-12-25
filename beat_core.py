@@ -21,6 +21,7 @@ import imageio_ffmpeg
 import yt_dlp
 
 from analiz import Analysis, analyze, bpm_from_text, key_from_text
+from depo import Store
 from wavtempo import write_tempo
 
 FORMATS = {
@@ -79,17 +80,38 @@ def is_video_id(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", value) is not None
 
 
+REMEMBER = 600  # saniye; bu süre içinde aynı arama YouTube'a yeniden sorulmaz
+_kept: dict[tuple, tuple[float, list]] = {}
+
+
+def _remember(key: tuple, find: Callable[[], list[dict]]) -> list[dict]:
+    kept = _kept.get(key)
+    if kept and time.monotonic() - kept[0] < REMEMBER:
+        return kept[1]
+    videos = find()
+    if videos:
+        if len(_kept) >= 100:
+            _kept.clear()
+        _kept[key] = (time.monotonic(), videos)
+    return videos
+
+
 def search(query: str, page: int = 0, sort: str = "relevance", period: str = "") -> list[dict]:
-    """YouTube araması. Aramaya link yapıştırılırsa yalnızca o video döner."""
+    """YouTube araması. Aramaya link yapıştırılırsa yalnızca o video döner. Son aramalar kısa süre saklanır."""
     query = query.strip()
+    if sort == "newest" and "://" not in query:  # sayfalar aynı listeden kesilir
+        first = page * PAGE_SIZE
+        return _remember((query, sort, period), lambda: _newest(query, period))[first:first + PAGE_SIZE]
+    return _remember((query, page, sort, period), lambda: _search(query, page, sort, period))
+
+
+def _search(query: str, page: int, sort: str, period: str) -> list[dict]:
     if "://" in query:
         found = video_id(query)
         if not found:
             raise BeatError("Bu link tek bir YouTube videosuna ait değil.")
         return [] if page else _videos(f"https://www.youtube.com/watch?v={found}", 1, 1)
     first = page * PAGE_SIZE + 1
-    if sort == "newest":
-        return _newest(query, period)[first - 1:first - 1 + PAGE_SIZE]
     videos = _recent(_videos(_results(query, sort, period), first, first + PAGE_SIZE - 1), period)
     # YouTube'un "popüler" sırası izlenmeye yakın ama tam aynı değil.
     return sorted(videos, key=lambda v: v["views"] or 0, reverse=True) if sort == "views" else videos
@@ -110,14 +132,8 @@ def _recent(videos: list[dict], period: str) -> list[dict]:
     return [v for v in videos if v["published"] and time.time() - v["published"] < days * 86400]
 
 
-_newest_kept: dict[tuple, tuple[float, list]] = {}
-
-
 def _newest(query: str, period: str) -> list[dict]:
     """YouTube 2026 başında aramada tarihe göre sıralamayı kaldırdı: son dönemin sonuçlarını toplayıp kendimiz sıralarız."""
-    kept = _newest_kept.get((query, period))
-    if kept and time.monotonic() - kept[0] < 300:
-        return kept[1]
     spans = {"": ("day", "week", "month"), "day": ("day",), "week": ("day", "week"), "month": ("day", "week", "month"),
              "year": ("day", "week", "month", "year")}[period]
     with ThreadPoolExecutor(len(spans)) as pool:
@@ -126,9 +142,6 @@ def _newest(query: str, period: str) -> list[dict]:
     if not videos and not period:  # az aranan konu: son ayda video yok
         videos = [v for v in _videos(_results(query, "relevance", ""), 1, 60) if v["published"]]
     videos.sort(key=lambda v: v["published"], reverse=True)
-    if len(_newest_kept) > 30:
-        _newest_kept.clear()
-    _newest_kept[query, period] = (time.monotonic(), videos)
     return videos
 
 
@@ -215,10 +228,11 @@ def _js_runtimes() -> dict:
 
 
 def download(url: str, formats: Iterable[str], folder: Path,
-             progress: Callable[[float], None] | None = None, detect: bool = True) -> Beat:
+             progress: Callable[[float], None] | None = None, detect: bool = True, store: Store | None = None) -> Beat:
     """Tek videonun sesini indirir. progress, 0 ile 1 arasında değer alır.
 
     detect açıksa BPM ve ton dosya adına, tempo ayrıca dosyanın içine yazılır.
+    store verilirse daha önce inen ses oradan alınır.
     """
     formats = list(dict.fromkeys(formats))
     if not formats or any(f not in FORMATS for f in formats):
@@ -226,59 +240,60 @@ def download(url: str, formats: Iterable[str], folder: Path,
     url = url.strip()
     if not is_youtube_url(url):
         raise BeatError("Bu bir YouTube linkine benzemiyor.")
-    return _download(url, formats, Path(folder), progress, detect)
+    return _download(url, formats, Path(folder), progress, detect, store)
 
 
-def _download(url, formats, folder, progress, detect=False) -> Beat:
-    def hook(d):
-        total = d.get("total_bytes") or d.get("total_bytes_estimate")
-        if progress and d["status"] == "downloading" and total:
-            progress(min(d.get("downloaded_bytes", 0) / total, 1.0))
+def _download(url, formats, folder, progress, detect=False, store=None) -> Beat:
+    def fetch(tmp: Path):
+        return _fetch(url, tmp, "!is_live & live_status!=?is_upcoming", progress)
 
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="beat-", ignore_cleanup_errors=True) as tmp:
-        options = {
-            "format": "bestaudio/best",
-            "outtmpl": os.path.join(tmp, "source.%(ext)s"),
-            "noplaylist": True,
-            "playlist_items": "1",
-            "match_filter": yt_dlp.utils.match_filter_func("!is_live & live_status!=?is_upcoming"),
-            "progress_hooks": [hook],
-            "quiet": True, "no_warnings": True, "noprogress": True,
-            "logger": _Silent(),
-            "js_runtimes": _js_runtimes(),
-        }
-        info = _extract(url, options, download=True, failure="İndirilemedi")
-        sources = [p for p in Path(tmp).glob("source.*") if p.suffix != ".part"]
-        if not info or not sources:
-            raise BeatError("Bu linkte indirilebilir ses yok (canlı yayın veya liste olabilir).")
-
+        video = video_id(url)
+        info, source = store.bring(video, Path(tmp), fetch) if store and video else fetch(Path(tmp))
         title = info.get("title") or "beat"
         channel = info.get("channel") or info.get("uploader") or ""
-        analysis = analyze(sources[0], title, info.get("description") or "") if detect else Analysis()
+        analysis = analyze(source, title, info.get("description") or "") if detect else Analysis()
         name = file_name(title, analysis)
         files = []
         for fmt in formats:
             converted = Path(tmp) / f"out.{fmt}"
-            _convert(sources[0], converted, fmt, title, channel, analysis.bpm)
+            _convert(source, converted, fmt, title, channel, analysis.bpm)
             target = _free_path(folder, name, fmt)
             shutil.move(converted, target)
             files.append(target)
         return Beat(title, channel, info.get("duration"), files, analysis)
 
 
-def fetch_audio(video: str, folder: Path, limit: int) -> Path:
-    """Videonun sesini olduğu gibi indirir."""
+def _fetch(url: str, folder: Path, wanted: str, progress: Callable[[float], None] | None = None) -> tuple[dict, Path]:
+    """Videonun bilgileri ve olduğu gibi sesi."""
+    def hook(d):
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if progress and d["status"] == "downloading" and total:
+            progress(min(d.get("downloaded_bytes", 0) / total, 1.0))
+
     options = {
-        "format": "bestaudio/best", "outtmpl": os.path.join(folder, "source.%(ext)s"), "noplaylist": True,
-        "match_filter": yt_dlp.utils.match_filter_func(f"!is_live & live_status!=?is_upcoming & duration<=?{limit}"),
-        "quiet": True, "no_warnings": True, "noprogress": True, "logger": _Silent(), "js_runtimes": _js_runtimes(),
+        "format": "bestaudio/best",
+        "outtmpl": os.path.join(folder, "source.%(ext)s"),
+        "noplaylist": True,
+        "playlist_items": "1",
+        "match_filter": yt_dlp.utils.match_filter_func(wanted),
+        "progress_hooks": [hook],
+        "quiet": True, "no_warnings": True, "noprogress": True,
+        "logger": _Silent(),
+        "js_runtimes": _js_runtimes(),
     }
-    _extract(f"https://www.youtube.com/watch?v={video}", options, download=True, failure="Ses alınamadı")
+    info = _extract(url, options, download=True, failure="İndirilemedi")
     source = next((p for p in folder.glob("source.*") if p.suffix != ".part"), None)
-    if not source:
-        raise BeatError("Bu videonun sesi alınamadı.")
-    return source
+    if not info or not source:
+        raise BeatError("Bu linkte indirilebilir ses yok (canlı yayın veya liste olabilir).")
+    return info, source
+
+
+def fetch_audio(video: str, folder: Path, limit: int) -> tuple[dict, Path]:
+    """Döngü için videonun sesi; limit saniyeden uzunsa inmez."""
+    return _fetch(f"https://www.youtube.com/watch?v={video}", folder,
+                  f"!is_live & live_status!=?is_upcoming & duration<=?{limit}")
 
 
 def fetch_for_sections(video: str, folder: Path, limit: int) -> tuple[dict, Path | None]:

@@ -643,7 +643,10 @@ async function poll() {
   clearTimeout(pollTimer);
   let active = false;
   try {
+    const waiting = new Set(jobs.filter((j) => j.state === "queued" || j.state === "running").map((j) => `${j.video} ${j.format}`));
     jobs = await api("/api/jobs");
+    // Yeni inen beat, "Projede çal"a basılınca bekletmesin diye projenin temposuna şimdiden hazırlanır.
+    if (plugin) for (const j of jobs) if (j.state === "done" && waiting.has(`${j.video} ${j.format}`)) plugin.emitEvent("hazirla", { path: j.path });
     active = jobs.some((j) => j.state === "queued" || j.state === "running");
     const now = JSON.stringify(jobs);
     if (now !== lastJobs) { lastJobs = now; renderJobs(); updateButtons(); }

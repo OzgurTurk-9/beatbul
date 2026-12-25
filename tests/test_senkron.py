@@ -70,7 +70,7 @@ def test_loop_is_seamless(sync, song, monkeypatch):
         calls.append(video)
         target = folder / "source.webm"
         subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(song), "-c:a", "libopus", str(target)], check=True)
-        return target
+        return {"title": "Gece", "description": "140 bpm"}, target
     monkeypatch.setattr(core, "fetch_audio", fetch)
     got = wait(sync.ask, "loop", ID, 7.0, 21.0)
     bar = 240 / 140

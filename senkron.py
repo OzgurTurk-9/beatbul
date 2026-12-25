@@ -20,9 +20,9 @@ import numpy as np
 import analiz
 import beat_core as core
 import bolumler
+from depo import Store
 from wavtempo import write_tempo
 
-KEEP = 12  # önbellekte tutulan ses dosyası
 TONES = 12
 LOOP_RATE = 44100
 LOOP_BARS = (4, 8, 16)
@@ -34,6 +34,7 @@ _WRITTEN_KEY = re.compile(r" - ([A-G]#?(?:maj|m))(?= |$)")
 class Sync:
     def __init__(self, folder: Path):
         self.folder = folder
+        self.store = Store(folder)
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(2)
         self._tasks: dict[tuple, Future] = {}
@@ -83,16 +84,13 @@ class Sync:
 
     def _loop(self, video: str, start: float, end: float) -> dict:
         """Bölümün tam 4, 8 veya 16 ölçülük, başı sonuna oturan döngüsü."""
-        source = next(self.folder.glob(f"video-{video}.*"), None)
+        source = self.store.get(video)
         if source is None:
             with tempfile.TemporaryDirectory(prefix="dongu-", ignore_cleanup_errors=True) as tmp:
-                got = core.fetch_audio(video, Path(tmp), bolumler.MAX_SECONDS)
-                source = self.folder / f"video-{video}{got.suffix}"
-                self.folder.mkdir(parents=True, exist_ok=True)
-                partial = self.folder / f"{threading.get_ident()}.part"
-                partial.write_bytes(got.read_bytes())
-                partial.replace(source)
-            self._prune()
+                self.store.bring(video, Path(tmp), lambda folder: core.fetch_audio(video, folder, bolumler.MAX_SECONDS))
+            source = self.store.get(video)
+            if source is None:
+                raise core.BeatError("Bu beat'in sesi saklanamadı.")
         length = _length(source)
         try:
             bpm, first = self.grid(source)
@@ -121,21 +119,8 @@ class Sync:
     def _file(self, kind: str, source: Path, detail: str) -> Path:
         name = hashlib.sha256(repr((_stamp(source), detail)).encode()).hexdigest()[:24]
         self.folder.mkdir(parents=True, exist_ok=True)
-        self._prune()
+        self.store.prune()
         return self.folder / f"{kind}-{name}.wav"
-
-    def _prune(self) -> None:
-        files = []
-        for f in self.folder.iterdir():
-            try:
-                files.append((f.stat().st_mtime, f))
-            except OSError:
-                pass
-        for _, f in sorted(files, key=lambda x: x[0], reverse=True)[KEEP:]:
-            try:
-                f.unlink()
-            except OSError:
-                pass  # başka bir pencere kullanıyor
 
 
 def _stamp(source: Path) -> tuple:
