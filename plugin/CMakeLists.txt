@@ -9,6 +9,9 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 include(FetchContent)
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.15 GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
+if(WIN32)
+    include(patch-juce.cmake)
+endif()
 
 juce_add_plugin(Beatbul
     PRODUCT_NAME "Beatbul"

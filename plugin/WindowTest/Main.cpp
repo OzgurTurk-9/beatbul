@@ -1,4 +1,5 @@
 // Usage: "Window Test.exe" PLUGIN.vst3 LOG. Opens and closes the window three times and logs when.
+// The first time it stays closed long enough for the page to fall asleep.
 #include <juce_audio_processors/juce_audio_processors.h>
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -53,7 +54,7 @@ private:
             snapshot();
             window.reset();
             note ("closed");
-            startTimer (4000);
+            startTimer (opened == 1 ? 50000 : 4000);
         }
     }
 

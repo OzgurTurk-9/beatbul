@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- FL Studio goes first when the CPU is busy: the plugin's background work gives way to your project.
+- A beat keeps playing when you close the plugin window. When nothing plays, the closed window goes to sleep and uses less memory.
+- Changing the key of a beat is faster.
+- Finding the key of a beat no longer leaves about 200 MB in use afterwards.
+
 ## 1.0.0
 
 - Beat Indirici is now called Beatbul.

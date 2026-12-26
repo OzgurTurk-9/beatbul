@@ -666,8 +666,6 @@ async function settings(change) {
 /* Dragging into FL Studio: the plugin does it, the page only says which file */
 if (plugin) {
   document.body.classList.add("plugin");
-  // The page stays alive when the plugin window closes, but the sound should not keep playing.
-  document.addEventListener("visibilitychange", () => { if (document.hidden && player.playing) toggle(); });
   let grabbed = null;
   document.addEventListener("pointerdown", (event) => {
     const node = event.button === 0 && event.target.closest("[data-path]");

@@ -8,11 +8,18 @@
  #define WIN32_LEAN_AND_MEAN
  #include <windows.h>
  #include <commctrl.h>
+ #include <wrl.h>
+ #include <WebView2.h>
 #else
  #include <unistd.h>
 #endif
 
 using namespace juce;
+
+#if JUCE_WINDOWS
+// Added to JUCE by plugin/patch-juce.cmake: called with every new ICoreWebView2, which JUCE itself keeps private.
+namespace juce { extern void (*webView2Created) (WebBrowserComponent&, void*); }
+#endif
 
 namespace
 {
@@ -100,7 +107,47 @@ private:
 class Browser final : public WebBrowserComponent
 {
 public:
-    Browser (const Options& options, String home) : WebBrowserComponent (options), homeUrl (std::move (home)) {}
+    Browser (const Options& options, String home) : WebBrowserComponent (options), homeUrl (std::move (home))
+    {
+       #if JUCE_WINDOWS
+        webView2Created = [] (WebBrowserComponent& component, void* view)
+        {
+            if (auto* browser = dynamic_cast<Browser*> (&component))
+                browser->webView = static_cast<ICoreWebView2*> (view);
+        };
+       #endif
+    }
+
+    bool isPlaying() const
+    {
+        BOOL playing = FALSE;
+       #if JUCE_WINDOWS
+        Microsoft::WRL::ComPtr<ICoreWebView2_8> view;
+        if (webView != nullptr && SUCCEEDED (webView.As (&view)))
+            view->get_IsDocumentPlayingAudio (&playing);
+       #endif
+        return playing;
+    }
+
+    // Stops the page's scripts and lets Windows take back memory. Only works while the page is hidden; showing it wakes it up.
+    // Returns true once there is nothing left to do.
+    bool sleep()
+    {
+       #if JUCE_WINDOWS
+        Microsoft::WRL::ComPtr<ICoreWebView2_3> view;
+        if (webView == nullptr || FAILED (webView.As (&view)))
+            return true;
+        BOOL asleep = FALSE;
+        view->get_IsSuspended (&asleep);
+        if (asleep)
+            return true;
+        view->TrySuspend (Microsoft::WRL::Callback<ICoreWebView2TrySuspendCompletedHandler> (
+            [] (HRESULT, BOOL) { return S_OK; }).Get());
+        return false;
+       #else
+        return true;
+       #endif
+    }
 
     bool pageAboutToLoad (const String& url) override { return url.startsWith (homeUrl) || url == "about:blank"; }
     void newWindowAttemptingToLoad (const String& url) override
@@ -111,11 +158,15 @@ public:
 
 private:
     String homeUrl;
+   #if JUCE_WINDOWS
+    Microsoft::WRL::ComPtr<ICoreWebView2> webView;
+   #endif
 };
 
 // Keeps the page alive longer than the plugin window. When the window closes, the page moves to a hidden window and
-// comes back when it opens again, so the search, the list and the player stay as they were.
-class PageHost
+// comes back when it opens again, so the search, the list and the player stay as they were. A beat keeps playing
+// meanwhile; when nothing plays, the page is put to sleep.
+class PageHost final : private Timer
 {
 public:
     // window: the plugin's current window. Windows with different DPI settings cannot be nested, so this one decides.
@@ -134,7 +185,7 @@ public:
         frame.addAndMakeVisible (browser);
     }
 
-    ~PageHost()
+    ~PageHost() override
     {
         detach();
        #if JUCE_WINDOWS
@@ -156,6 +207,7 @@ public:
        #else
         editor.addAndMakeVisible (frame);
        #endif
+        stopTimer();
         fit (editor);
         frame.setVisible (true);
         if (! loaded)
@@ -179,6 +231,8 @@ public:
         if (auto* parent = frame.getParentComponent())
             parent->removeChildComponent (&frame);
        #endif
+        silentChecks = 0;
+        startTimer (10000);
     }
 
     void fit (Component& editor)
@@ -209,6 +263,14 @@ private:
         Component* browser = nullptr;
     };
 
+    void timerCallback() override
+    {
+        // It is also silent for a few seconds between two beats, so do not sleep at the first sign of silence.
+        silentChecks = browser.isPlaying() ? 0 : silentChecks + 1;
+        if (silentChecks >= 2 && browser.sleep())
+            stopTimer();
+    }
+
    #if JUCE_WINDOWS
     HWND handle() const { return (HWND) frame.getPeer()->getNativeHandle(); }
 
@@ -225,6 +287,7 @@ private:
     Frame frame;
     Browser browser;
     bool loaded = false;
+    int silentChecks = 0;
 };
 }
 

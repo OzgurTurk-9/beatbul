@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import re
 import subprocess
 import tempfile
@@ -27,6 +28,10 @@ TONES = 12
 LOOP_RATE = 44100
 LOOP_BARS = (4, 8, 16)
 FADE = 0.006
+PIECES = 4  # at most, when changing the key; half of the CPU's cores stay free
+SHORTEST_PIECE = 15  # seconds
+OVERLAP = 2  # seconds on each side of a seam
+SEAM = 1323  # samples (30 ms) over which one piece fades into the next
 TONE_FOLDER = "Transposed"
 _WRITTEN_KEY = re.compile(r" - ([A-G]#?(?:maj|m))(?= |$)")
 
@@ -141,25 +146,66 @@ def tone_name(stem: str, semitones: int) -> str:
     return f"{_WRITTEN_KEY.sub(move, stem)} ({semitones:+d})"
 
 
-def _run(*args) -> bytes:
+def _run(*args, data: bytes | None = None) -> bytes:
+    """Runs FFmpeg. data goes to its input "-"."""
     result = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-y", *map(str, args)],
-                            capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            input=data, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if result.returncode:
         raise core.BeatError(f"Could not prepare the audio: {result.stderr.decode('utf-8', 'replace').strip()[-200:]}")
     return result.stdout
 
 
 def _shift(source: Path, target: Path, semitones: int, bpm: float | None) -> None:
+    """Changing the key is slow and uses one CPU core, so long beats are split and the pieces are done side by side."""
     temp = target.with_suffix(f".{threading.get_ident()}.part")
+    raw = _run("-i", source, "-map", "0:a:0", "-ac", 2, "-ar", LOOP_RATE, "-f", "f32le", "-")
+    audio = np.frombuffer(raw, "<f4").reshape(-1, 2)
+    pieces = max(1, min(PIECES, (os.cpu_count() or 2) // 2, len(audio) // (SHORTEST_PIECE * LOOP_RATE)))
+    edges = [len(audio) * n // pieces for n in range(pieces + 1)]
+    lead = OVERLAP * LOOP_RATE
+    starts = [max(0, edge - lead) for edge in edges[:-1]]
+    with ThreadPoolExecutor(pieces) as pool:
+        done = list(pool.map(lambda a, b: _shift_piece(audio[a:b + lead], semitones), starts, edges[1:]))
     try:
-        _run("-i", source, "-map", "0:a:0", "-map_metadata", "-1",
-             "-af", f"rubberband=pitch={2 ** (semitones / 12):.9f}:pitchq=quality:channels=together",
-             "-ar", 44100, "-ac", 2, "-c:a", "pcm_s24le", "-f", "wav", temp)
+        _run("-f", "f32le", "-ar", LOOP_RATE, "-ac", 2, "-i", "-", "-c:a", "pcm_s24le", "-f", "wav", temp,
+             data=_join(done, starts, edges).tobytes())
         if bpm:
             write_tempo(temp, bpm)
         temp.replace(target)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def _shift_piece(audio: np.ndarray, semitones: int) -> np.ndarray:
+    raw = _run("-f", "f32le", "-ar", LOOP_RATE, "-ac", 2, "-i", "-",
+               "-af", f"rubberband=pitch={2 ** (semitones / 12):.9f}:pitchq=quality:channels=together",
+               "-f", "f32le", "-", data=audio.tobytes())
+    return np.frombuffer(raw, "<f4").reshape(-1, 2)
+
+
+def _join(pieces: list[np.ndarray], starts: list[int], edges: list[int]) -> np.ndarray:
+    """Neighbouring pieces overlap. Each pair is joined where the two sound the most alike, so the seam is not heard."""
+    parts, begin = [], 0  # begin: where the current piece takes over, in the whole song
+    for n, piece in enumerate(pieces[:-1]):
+        after, seam = pieces[n + 1], _best_seam(piece, starts[n], pieces[n + 1], starts[n + 1], edges[n + 1])
+        parts.append(piece[begin - starts[n]:seam - starts[n]])
+        mix = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, SEAM, dtype="f4")))[:, None]
+        parts.append(piece[seam - starts[n]:][:SEAM] * (1 - mix) + after[seam - starts[n + 1]:][:SEAM] * mix)
+        begin = seam + SEAM
+    parts.append(pieces[-1][begin - starts[-1]:])
+    return np.concatenate(parts)
+
+
+def _best_seam(a: np.ndarray, a_start: int, b: np.ndarray, b_start: int, edge: int) -> int:
+    # The first moments of a piece and the last of the one before are left out: they were made without their surroundings.
+    first, last = edge - OVERLAP * LOOP_RATE // 2, edge + OVERLAP * LOOP_RATE // 2 - SEAM
+    x, y = (p[first - s:last + SEAM - s].astype("f8") for p, s in ((a, a_start), (b, b_start)))
+    def energy(values):
+        total = np.concatenate([[0], np.cumsum((values ** 2).sum(axis=1))])
+        return total[SEAM:] - total[:-SEAM]
+    # The difference that would be heard, compared with how loud the beat is there. Near silence, any place is good.
+    loud = energy(x) + energy(y)
+    return first + int(np.argmin(energy(x - y) / (loud + 1e-4 * loud.max() + 1e-12)))
 
 
 def _length(source: Path) -> float:

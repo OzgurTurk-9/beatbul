@@ -44,6 +44,24 @@ def test_tone(sounds, song):
     assert sounds_module.tone_name("Beat - Amaj", 3) == "Beat - Cmaj (+3)" and sounds_module.tone_name("Beat", 3) == "Beat (+3)"
 
 
+def test_pieces_join_unheard(tmp_path, monkeypatch):
+    """A beat done in pieces has the length of one done in one go, and no click, dropout or doubling at the seams."""
+    t = np.arange(50 * R) / R
+    pad = sum(np.sin(2 * np.pi * f * t + 3 * np.sin(.3 * t)) for f in (110, 164.8, 220.7, 329.1)) * .04
+    source, made = save(tmp_path / "x.wav", beat(140, 6, True, "trap", 50) * .6 + pad), {}
+    monkeypatch.setattr(sounds_module.os, "cpu_count", lambda: 8)
+    for pieces in (1, 3):
+        monkeypatch.setattr(sounds_module, "PIECES", pieces)
+        target = tmp_path / f"{pieces}.wav"
+        sounds_module._shift(source, target, -2, None)
+        made[pieces] = np.frombuffer(sounds_module._run("-i", target, "-f", "f32le", "-"), "<f4").reshape(-1, 2)[:, 0]
+    whole, joined = made[1], made[3]
+    assert len(whole) == len(joined)
+    assert np.abs(np.diff(joined)).max() <= 1.1 * np.abs(np.diff(whole)).max()
+    level = [10 * np.log10((a[:len(a) // 2205 * 2205].reshape(-1, 2205) ** 2).mean(axis=1) + 1e-6) for a in (whole, joined)]
+    assert np.abs(level[0] - level[1]).max() < 3
+
+
 def test_snap():
     bar = 2.0
     assert sounds_module.snap(16.4, 33.0, bar, 0.5, 100) == (16.5, 8)

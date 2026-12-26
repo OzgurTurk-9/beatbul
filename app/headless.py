@@ -24,6 +24,15 @@ def pick_folder(current: Path) -> str | None:
     return result.stdout.strip() or None
 
 
+def yield_to_host() -> None:
+    """Lets FL Studio go first when the CPU is busy. The programs started from here, such as FFmpeg, inherit this."""
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)  # BELOW_NORMAL_PRIORITY_CLASS
+
+
 def wait_for_exit(pid: int) -> None:
     if os.name == "nt":
         import ctypes
@@ -46,6 +55,7 @@ def main() -> None:
     parser.add_argument("--address-file", type=Path, required=True)
     parser.add_argument("--parent-pid", type=int, required=True)
     args = parser.parse_args()
+    yield_to_host()
     server = Server()
     server.pick_folder = pick_folder
     threading.Thread(target=server.serve_forever, daemon=True).start()

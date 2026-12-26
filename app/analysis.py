@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -71,23 +72,23 @@ def analyze(source: Path, title: str, description: str = "") -> Analysis:
         return Analysis(bpm, key)
 
 
-_keysh = None
 _keysh_lock = threading.Lock()
 
 
 def keysh_key(source: Path) -> str | None:
     """Key from the Keysh model. None if it cannot run, in which case the fallback method is used."""
-    global _keysh
     try:
-        import keysh
         with _keysh_lock, tempfile.TemporaryDirectory(prefix="key-", ignore_cleanup_errors=True) as tmp:
-            _keysh = _keysh or keysh.Keysh()
             wav = Path(tmp) / "audio.wav"  # Keysh cannot read YouTube's webm/m4a files
             subprocess.run(
                 [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(source), "-map", "0:a:0",
                  "-t", "900", "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", str(wav)],
                 capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            return key_from_text(_keysh.analyze(str(wav), tuning=False).key)
+            found = subprocess.run(
+                [sys.executable, "-X", "utf8", str(Path(__file__).with_name("key_model.py")), str(wav)],
+                capture_output=True, check=True, text=True, encoding="utf-8", timeout=120,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            return key_from_text(found)
     except Exception:
         return None
 
