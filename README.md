@@ -1,5 +1,10 @@
 # Beatbul
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark-bg.svg">
+  <img src="docs/logo-light-bg.svg" alt="Beatbul logo" height="96">
+</picture>
+
 A Windows app for finding beats on YouTube, listening to them, and saving them as WAV or MP3 files that are ready for FL Studio. A VST3 plugin puts the same app inside FL Studio.
 
 Beatbul is a personal project for private use. You are responsible for having the rights to the audio you download.
@@ -47,6 +52,7 @@ The interface is a web page served by a small Python server that only listens on
 | `plugin/` | VST3 plugin (JUCE) and a program that tests its window |
 | `installer/` | Inno Setup script for the setup program |
 | `tests/` | Python tests |
+| `docs/` | Logo for this page |
 | `ci/` | Scripts that test the installed app and plugin on Windows |
 
 Search and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), audio conversion uses [FFmpeg](https://ffmpeg.org), and key detection uses [Keysh](https://pypi.org/project/keysh/), whose model is licensed for non-commercial use only.
