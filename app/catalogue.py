@@ -6,12 +6,12 @@ import threading
 import time
 from pathlib import Path
 
-from beats import RULES, is_beat
+from beats import RULES, is_beat, is_music_channel
 
 _TABLES = """
 create table if not exists videos (channel text, id text, title text, published real, views integer, duration real, beat integer, exact integer,
                                    primary key (channel, id)) without rowid;
-create table if not exists channels (id text primary key, newest real default 0, everything real default 0) without rowid;
+create table if not exists channels (id text primary key, newest real default 0, everything real default 0, music integer default 1) without rowid;
 """
 _FIELDS = "id, title, published, views, duration, beat, exact"
 
@@ -68,8 +68,12 @@ class Catalogue:
         with self._lock:
             return {c for c, in self._open().execute("select distinct channel from videos where beat")}
 
-    def put(self, channel: str, videos: list[dict], everything: bool = False) -> None:
-        """Add or update videos. With everything, those no longer there are dropped."""
+    def without_music(self) -> set[str]:
+        with self._lock:
+            return {c for c, in self._open().execute("select id from channels where not music")}
+
+    def put(self, channel: str, name: str, videos: list[dict], everything: bool = False) -> None:
+        """Add or update videos, and see whether the channel has to do with music. With everything, those no longer there are dropped."""
         with self._lock, self._open() as db:
             names = _FIELDS.split(", ")
             old = {row[0]: dict(zip(names, row)) for row in db.execute(f"select {_FIELDS} from videos where channel = ?", (channel,))}
@@ -80,6 +84,8 @@ class Catalogue:
             db.executemany(f"insert or replace into videos (channel, {_FIELDS}) values (?, ?, ?, ?, ?, ?, ?, ?)",
                            [(channel, *(v[n] for n in names)) for v in new.values() if v != old.get(v["id"])])
             db.execute("insert or ignore into channels (id) values (?)", (channel,))
+            music = any(v["beat"] for v in [*old.values(), *new.values()]) or is_music_channel(name, [v["title"] for v in videos])
+            db.execute("update channels set music = ? where id = ?", (music, channel))
             db.execute(f"update channels set {'everything' if everything else 'newest'} = ? where id = ?", (time.time(), channel))
 
 

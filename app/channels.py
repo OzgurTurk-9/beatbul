@@ -35,6 +35,8 @@ READERS = 2  # whole lists read at a time; YouTube blocks computers that ask for
 GIVE_UP = 5  # failures in a row after which YouTube is left alone for a while
 REST = 1800
 SYNC_EVERY = 6 * 3600
+MANY = 900  # subscriptions; YouTube lists at most about 985 of them, not always the same ones
+NO_MUSIC_KEEP = 7 * 86400  # after this a channel without music gets another look
 LARGEST = 3000  # videos of one channel
 _ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
 _NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
@@ -57,6 +59,7 @@ class Channels:
         self._channels: dict[str, str] = {}
         self._subscribed: set[str] = set()  # those that came from YouTube, so that an ended subscription can be followed
         self._removed: set[str] = set()  # taken off the list here although the subscription goes on
+        self._kept: set[str] = set()  # added by hand, so shown whether they have music or not
         self._synced = 0.0
         self._read_at = None  # the file's time when it was read; the app and the plugin share it
         self.login = {"state": "idle", "message": ""}
@@ -79,6 +82,7 @@ class Channels:
             data = json.loads(self._file.read_text(encoding="utf-8"))
             self._channels = {k: str(v) for k, v in data["channels"].items() if is_channel_id(k)}
             self._subscribed, self._removed = set(data.get("subscribed", [])), set(data.get("removed", []))
+            self._kept = set(data.get("kept", []))
             self._synced = float(data.get("synced", 0))
             self._read_at = changed
         except (OSError, ValueError, KeyError, AttributeError, TypeError):
@@ -88,7 +92,8 @@ class Channels:
         with self._lock:
             self._load()
             items = sorted(self._channels.items(), key=lambda c: c[1].casefold())
-        return {"channels": [{"id": k, "title": v} for k, v in items],
+            left_out = self._left_out()
+        return {"channels": [{"id": k, "title": v, "music": k not in left_out} for k, v in items],
                 "session": self._profile.exists(), "login": self.login}
 
     def reading(self) -> dict:
@@ -98,13 +103,18 @@ class Channels:
         self._file.parent.mkdir(parents=True, exist_ok=True)
         temp = self._file.with_suffix(f".{os.getpid()}.tmp")
         temp.write_text(json.dumps({"channels": self._channels, "subscribed": sorted(self._subscribed), "removed": sorted(self._removed),
-                                    "synced": self._synced}, ensure_ascii=False), encoding="utf-8")
+                                    "kept": sorted(self._kept), "synced": self._synced}, ensure_ascii=False), encoding="utf-8")
         temp.replace(self._file)
         self._read_at = self._file.stat().st_mtime_ns
 
-    def add(self, found: dict[str, str]) -> None:
+    def _left_out(self) -> set[str]:
+        return self._catalogue.without_music() - self._kept
+
+    def add(self, found: dict[str, str], by_hand: bool = False) -> None:
         with self._lock:
             self._load()
+            if by_hand:
+                self._kept |= found.keys()
             self._channels.update(found)
             self._removed -= found.keys()
             self._save()
@@ -113,6 +123,7 @@ class Channels:
         with self._lock:
             self._load()
             self._channels.pop(channel, None)
+            self._kept.discard(channel)
             if channel in self._subscribed:
                 self._removed.add(channel)
             self._save()
@@ -124,7 +135,7 @@ class Channels:
             if asked:
                 self._removed.clear()
             ended = self._subscribed - found.keys()
-            if complete and len(ended) <= max(3, len(self._subscribed) // 10):  # more at once looks like a list that was cut off
+            if complete and len(found) < MANY and len(ended) <= max(3, len(self._subscribed) // 10):  # more at once looks like a list that was cut off
                 for channel in ended:
                     self._channels.pop(channel, None)
                 self._subscribed = set(found)
@@ -229,7 +240,8 @@ class Channels:
         What is missing or old is read in the background; reading() tells how far that is."""
         with self._lock:
             self._load()
-            channels = {c: title for c, title in self._channels.items() if only in (None, c)}
+            left_out = self._left_out()
+            channels = {c: title for c, title in self._channels.items() if c == only or only is None and c not in left_out}
         if not start or self._list[0] != (sort, only, beats):
             self._read(only)
             self._list = (sort, only, beats), self._ordered(self._catalogue.videos(channels, beats) if channels else [], sort)
@@ -274,9 +286,9 @@ class Channels:
 
     def _read_due(self) -> None:
         with self._lock:
-            channels = list(self._channels)
+            channels, left_out = list(self._channels), self._left_out() - self._wanted
         read, now = self._catalogue.last_read(), time.time()
-        due = [c for c in channels if now - read.get(c, (0, 0))[0] > FEED_KEEP]
+        due = [c for c in channels if now - read.get(c, (0, 0))[0] > (NO_MUSIC_KEEP if c in left_out else FEED_KEEP)]
         self._read_these("new", due, _videos, 12, None)
         while time.monotonic() > self._rest_until:
             # Whole lists only of channels that make beats. Others, such as news channels, can have tens of thousands of videos.
@@ -309,7 +321,7 @@ class Channels:
                     return
                 videos = fetch(channel)
                 if videos is not None:
-                    self._catalogue.put(channel, videos, everything=what == "all")
+                    self._catalogue.put(channel, self._channels.get(channel, ""), videos, everything=what == "all")
                 with self._lock:
                     in_a_row = in_a_row + 1 if videos is None else 0
                     failed += videos is None

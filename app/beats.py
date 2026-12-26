@@ -49,6 +49,25 @@ _CREDIT = _words(r"prod(?:uced)?\.?(?: ?by)?", r"feat", r"ft")
 _OFFERED = re.compile(r"#\w*type_?beats?\b|#(?:free|rap|trap|drill)beats?\b|#\w*instrumentals?\b|\btype beats?\b|\b(?:buy|purchase|lease|download) (?:this |the )?(?:beat|instrumental|leases?|licen[sc]e)\b"
                       r"|\bfree (?:for )?non[- ]?profit\b|\bbeat(?:stars|i sat[ıi]n al)", re.I)
 
+# Words that hardly occur in titles without a relation to music.
+_ABOUT_MUSIC = _words(
+    r"rap(?:per|pers|ping)?", r"trap", r"drill", r"hip ?-?hop", r"boom ?-?bap", r"r ?& ?b", r"rnb", r"lo-?fi", r"arabesk\w*", r"afrobeats?", r"reggaeton", r"dancehall", r"phonk", r"techno",
+    r"jazz\w*", r"beat ?mak\w*", r"beat ?box\w*", r"beatz", r"type ?beats?", r"instrumentals?", r"enstr[uü]man?tal\w*", r"remix(?:es)?", r"mashup", r"mixtape", r"freestyles?", r"cypher",
+    r"prod(?:uced)?\.? ?by", r"prod\.?", r"feat\.?", r"ft\.?", r"official (?:music |lyrics? )?(?:video|audio|visuali[sz]er)", r"lyrics?", r"music(?:al)?", r"m[üu]zik\w*", r"songs?", r"[şs]ark[ıi]\w*",
+    r"albums?", r"alb[üu]m\w*", r"acoustic", r"akustik", r"karaoke", r"piano", r"piyano", r"guitar", r"gitar", r"vocals?", r"vokal\w*", r"melod(?:y|ies|i)", r"samples?", r"sampling", r"808s?",
+    r"fl studio", r"ableton", r"logic pro", r"mpc", r"vst\w*", r"synths?", r"(?:loop|drum|sample|midi) ?(?:kit|pack)s?", r"mixing", r"mastering", r"dj", r"concert", r"konser\w*", r"bpm", r"mak(?:e|es|ing)\b.{0,40}\bbeats?", r"producers?",
+    r"beatmakers?", r"beat yap\w*", r"edm", r"reggae", r"rock (?:songs?|music)")
+MUSIC_SHARE = 0.13  # of a channel's titles
+
+
+def is_music_channel(name: str, titles: list[str]) -> bool:
+    """Whether a channel has to do with music, by its newest titles. One beat is enough."""
+    if any(map(is_beat, titles)):
+        return True
+    about = sum(bool(_ABOUT_MUSIC.search(t)) for t in titles)
+    return about >= max(1, MUSIC_SHARE * len(titles)) or bool(titles) and bool(_words(r"\w*beat[sz]", r"\w*music", r"m[üu]zik", r"records", r"vevo", r"\w*prod(?:ucer)?", r"prod\w*").search(name))
+
+
 RULES = 1  # raise this when the rules change, so that stored answers are made again
 
 

@@ -255,17 +255,22 @@ function renderChannels() {
   $("login-status").textContent = channels.login.message || "";
   $("login-status").classList.toggle("bad", channels.login.state === "error");
 
-  const chosen = $("channel").value;
-  $("channel").replaceChildren(new Option("All channels", ""), ...list.map((c) => new Option(c.title, c.id)));
+  const chosen = $("channel").value, music = list.filter((c) => c.music), others = list.filter((c) => !c.music);
+  // A channel without music can be open too, from a click on its name.
+  $("channel").replaceChildren(new Option("All channels", ""), ...list.filter((c) => c.music || c.id === chosen).map((c) => new Option(c.title, c.id)));
   $("channel").value = list.some((c) => c.id === chosen) ? chosen : "";
   $("channel-list-box").hidden = !list.length;
-  $("channel-list").replaceChildren(...list.map((c) => {
-    const item = el("li"), remove = el("button", "", "Remove");
-    remove.setAttribute("aria-label", `Remove ${c.title}`);
-    remove.addEventListener("click", () => changeChannels({ unfollow: c.id }));
-    item.append(el("span", "", c.title), remove);
+  const row = (c, text, label, change) => {
+    const item = el("li"), button = el("button", "", text);
+    button.setAttribute("aria-label", `${label} ${c.title}`);
+    button.addEventListener("click", () => changeChannels(change));
+    item.append(el("span", "", c.title), button);
     return item;
-  }));
+  };
+  $("channel-list").replaceChildren(...music.map((c) => row(c, "Remove", "Remove", { unfollow: c.id })));
+  $("left-out-box").hidden = !others.length;
+  $("left-out-count").textContent = `Channels without music (${others.length})`;
+  $("left-out").replaceChildren(...others.map((c) => row(c, "Show", "Show", { follow: c.id, title: c.title })));
   if (setup) { show([]); $("more").hidden = true; message(""); } else renderFeed();
 }
 
@@ -322,6 +327,10 @@ async function watchReading() {
   if (tab !== "channels" || managing) return;
   if (!feed.length && !now.what) renderFeed();  // the message changes
   const stepDone = before.total && before.what !== now.what;
+  if (stepDone) {  // which channels have to do with music is known now
+    channels = await api("/api/channels").catch(() => channels);
+    if (tab === "channels" && !managing) renderChannels();
+  }
   // Not under someone who is scrolling, and a random list stays as it is.
   const untouched = scrollY < 200 && feed.length <= 48 && $("channel-sort").value !== "random";
   if (feed.length < 12 ? now.total && now.done !== before.done || stepDone : stepDone && untouched) loadFeed();
@@ -338,7 +347,7 @@ async function changeChannels(change, status) {
   try {
     const before = channels.channels.length;
     channels = await api("/api/channels", change);
-    if (change.unfollow) feedLoaded = false;
+    if (change.unfollow || change.follow) feedLoaded = false;
     if (status && change.csv) status.textContent = `Following ${channels.channels.length} channels.`;
     if (channels.channels.length > before) { feedLoaded = false; managing = false; }
     if (tab === "channels") renderChannels();

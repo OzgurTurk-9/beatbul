@@ -1,5 +1,5 @@
 import pytest
-from beats import is_beat
+from beats import is_beat, is_music_channel
 
 
 @pytest.mark.parametrize("title", [
@@ -22,3 +22,9 @@ def test_not_beats(title):
 def test_description():
     assert is_beat("POLICY | BOOM BAP 90s", "Buy this beat: ... #typebeat")
     assert not is_beat("Murda - HOT (prod. X)", "#typebeat") and not is_beat("POLICY", "")
+
+
+def test_music_channels():
+    assert is_music_channel("X", ["Vlog"] * 14 + ["Dark Type Beat"]) and is_music_channel("X", ["Murda - HOT (prod. Spanker)"])
+    assert is_music_channel("AvDan Music", ["Gece"]) and is_music_channel("X", ["FL Studio Tutorial", "Mixing vocals"] + ["Vlog"] * 13)
+    assert not is_music_channel("A Spor", ["Maç özeti"] * 14 + ["Yeni şarkı"]) and not is_music_channel("AvDan Music", [])

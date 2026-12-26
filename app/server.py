@@ -319,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(data.get("csv"), str):
                 channels.import_csv(data["csv"])
             elif is_channel_id(data.get("follow")):
-                channels.add({data["follow"]: str(data.get("title") or data["follow"])[:200]})
+                channels.add({data["follow"]: str(data.get("title") or data["follow"])[:200]}, by_hand=True)
             elif is_channel_id(data.get("unfollow")):
                 channels.remove(data["unfollow"])
             elif data.get("login"):

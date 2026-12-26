@@ -7,6 +7,7 @@
 - "Refresh" shows other beats each time, picked at random from old and new ones of all channels.
 - "Newest" looks for new videos by itself when you come back to it, and no longer mixes up the order of videos for which YouTube only says "2 days ago".
 - "Beats only" leaves out tutorials, vlogs, reactions, beatboxing, sample packs and finished songs, and videos with "beat" in another sense.
+- Channels that have nothing to do with music are left out and no longer looked through. "Manage channels" lists them and can bring one back.
 - If you signed in with Google, your YouTube subscriptions are updated automatically every few hours. A channel you removed in Beatbul stays removed.
 
 ## 1.3.0

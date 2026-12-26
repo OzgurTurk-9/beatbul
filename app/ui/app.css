@@ -75,10 +75,12 @@ ol li { margin-bottom: 8px; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; position: relative; }
 .ways p.bad { color: var(--bad); }
 #channel-list-box { margin-top: 40px; }
-#channel-list { margin-top: 12px; columns: 2; column-gap: 48px; }
-#channel-list li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; break-inside: avoid; }
-#channel-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#channel-list button { color: var(--muted); }
+:is(#channel-list, #left-out) { margin-top: 12px; columns: 2; column-gap: 48px; }
+:is(#channel-list, #left-out) li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; break-inside: avoid; }
+:is(#channel-list, #left-out) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(#channel-list, #left-out) button { color: var(--muted); }
+#left-out-box { margin-top: 28px; }
+#left-out-box summary { cursor: pointer; }
 
 #similar { max-width: 760px; margin: 5vh auto 40px; text-align: center; }
 #similar-form { display: flex; gap: 10px; margin-top: 24px; }

@@ -105,38 +105,38 @@ def test_feed_and_fallback(tmp_path, monkeypatch):
 
 
 def video(name, day=1.0, views=1, beat=True):
-    return {"id": name.ljust(11, "x"), "title": name, "published": time.time() - day * 86400, "views": views, "duration": 100, "beat": beat, "exact": False}
+    return {"id": name.replace(" ", "_").ljust(11, "x")[:11], "title": name, "published": time.time() - day * 86400, "views": views, "duration": 100, "beat": beat, "exact": False}
 
 
 def test_whole_lists_and_orders(tmp_path, monkeypatch):
     c = channels.Channels(tmp_path / "c.json"); c.add({C1: "Beats", C2: "News"})
-    monkeypatch.setattr(channels, "_videos", lambda ch: [video("new", 1, 50)] if ch == C1 else [video("news", 0, 9000, False)])
+    monkeypatch.setattr(channels, "_videos", lambda ch: [video("new", 1, 50)] if ch == C1 else [video("song by news", 0, 9000, False)])
     asked = []
     everything = [video("new", 1, 50), video("old", 900, 5000), video("mid", 10, 400)] + [video(f"m{n}", 100 + n) for n in range(60)]
     monkeypatch.setattr(channels, "_all", lambda ch: asked.append(ch) or everything)
     read(c)
     assert asked == [C1]  # a channel without beats is not read in full
-    assert names(c, beats=True)[:2] == ["new", "mid"] and names(c)[0] == "news"
+    assert names(c, beats=True)[:2] == ["new", "mid"] and names(c)[0] == "song by news"
     assert names(c, sort="popular", beats=True)[:2] == ["old", "mid"]
     assert names(c, sort="trending", beats=True)[:2] == ["mid", "new"]
     first, second = names(c, sort="random", beats=True), names(c, sort="random", beats=True)
     assert len(first) == 48 and not {*first} & {*second[:15]} and len({*first, *second[:15]}) == 63
-    assert "news" in names(c, sort="random")  # each channel has its turn on the first screen
+    assert "song by news" in names(c, sort="random")  # each channel has its turn on the first screen
     c._reader.join(5)
     everything.pop(1)
-    c._catalogue.put(C1, everything, everything=True)
+    c._catalogue.put(C1, "One", everything, everything=True)
     assert "old" not in names(c, sort="popular")
-    c._catalogue.put(C1, everything[:3], everything=True)
+    c._catalogue.put(C1, "One", everything[:3], everything=True)
     assert c.feed(only=C1)["total"] == 62
 
 
 def test_first_date_is_kept(tmp_path):
     from catalogue import Catalogue
     c = Catalogue(tmp_path / "v.db")
-    c.put(C1, [video("a", 15)]); c.put(C1, [{**video("a", 45), "views": None}])
+    c.put(C1, "One", [video("a", 15)]); c.put(C1, "One", [{**video("a", 45), "views": None}])
     [v] = c.videos({C1: "One"})
     assert round((time.time() - v["published"]) / 86400) == 15 and v["views"] == 1
-    c.put(C1, [{**video("a", 17), "exact": True}])
+    c.put(C1, "One", [{**video("a", 17), "exact": True}])
     assert round((time.time() - c.videos({C1: "One"})[0]["published"]) / 86400) == 17
 
 
@@ -178,3 +178,24 @@ def test_quiet_window_gives_up():
     window.run_js = lambda script: {"logged": False, "found": {}, "more": False}
     login.watch(window, result, pause=0, limit=5)
     assert result == {"signed_out": True} and window.events.closed.is_set()
+
+
+def test_channels_without_music(tmp_path, monkeypatch):
+    c = channels.Channels(tmp_path / "c.json"); c.add({C1: "Producer", C2: "Football"})
+    asked = []
+    monkeypatch.setattr(channels, "_videos", lambda ch: asked.append(ch) or ([video("beat")] if ch == C1 else [video("Match report", beat=False)]))
+    monkeypatch.setattr(channels, "_all", lambda ch: [])
+    monkeypatch.setattr(channels, "FEED_KEEP", -1)
+    assert names(read(c)) == ["beat"] and {x["id"]: x["music"] for x in c.data()["channels"]} == {C1: True, C2: False}
+    c._reader.join(5); asked.clear(); read(c)
+    assert asked == [C1]  # the other one is not asked for again
+    assert names(c, only=C2) == ["Match report"]
+    c.add({C2: "Football"}, by_hand=True)
+    assert set(names(channels.Channels(tmp_path / "c.json"))) == {"beat", "Match report"}
+
+
+def test_more_subscriptions_than_youtube_lists(tmp_path, monkeypatch):
+    monkeypatch.setattr(channels, "MANY", 1)
+    c = channels.Channels(tmp_path / "c.json")
+    c._subscriptions({C1: "One"}, True, asked=True); c._subscriptions({C2: "Two"}, True, asked=False)
+    assert len(c.data()["channels"]) == 2

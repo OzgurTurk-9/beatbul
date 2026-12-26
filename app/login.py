@@ -81,7 +81,9 @@ def main() -> None:
     profile, output = map(Path, sys.argv[-2:])
     profile.mkdir(parents=True, exist_ok=True)
     result: dict = {}
-    window = webview.create_window("YouTube sign-in", CHANNELS if hidden else LOGIN, width=1000, height=760, hidden=hidden)
+    # pywebview shows a hidden window for a moment, so it is also kept off the screen and away from the keyboard.
+    place = {"hidden": True, "x": -8000, "y": -8000, "focus": False} if hidden else {}
+    window = webview.create_window("YouTube sign-in", CHANNELS if hidden else LOGIN, width=1000, height=760, **place)
     webview.start(watch, (window, result, 1.0, 20, 120 if hidden else None), private_mode=False, storage_path=str(profile))
     output.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
 
