@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Beatbul has a logo. It is the icon of the app, its window and its shortcuts, and is shown at the top of the app and the plugin.
+
 ## 1.1.0
 
 - FL Studio goes first when the CPU is busy: the plugin's background work gives way to your project.

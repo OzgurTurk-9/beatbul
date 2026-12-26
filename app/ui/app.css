@@ -27,7 +27,7 @@ input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 
 header { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: 1fr minmax(200px, 560px) 1fr; align-items: center; gap: 24px; padding: 16px 32px; background: var(--bg); }
-nav { display: flex; gap: 22px; white-space: nowrap; }
+nav { display: flex; align-items: center; gap: 22px; white-space: nowrap; }
 nav button { color: var(--muted); font-weight: 600; padding: 4px 0; }
 nav button:hover, nav [aria-current] { color: var(--text); }
 #query { width: 100%; padding: 10px 20px; background: var(--raised); border: 1px solid transparent; border-radius: 99px; }

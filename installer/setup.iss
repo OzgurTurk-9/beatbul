@@ -18,8 +18,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
 OutputBaseFilename=Beatbul-Setup-{#Version}
-SetupIconFile=beatbul.ico
-UninstallDisplayIcon={app}\beatbul.ico
+SetupIconFile=..\app\ui\beatbul.ico
+UninstallDisplayIcon={app}\app\ui\beatbul.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -31,6 +31,8 @@ Name: "desktop"; Description: "Create a desktop shortcut"
 
 [InstallDelete]
 Type: filesandordirs; Name: "{commoncf64}\VST3\Beatbul.vst3"; Tasks: plugin
+; Up to 1.1.0 the icon was here. The new path also keeps Windows from showing the old icon from its cache.
+Type: files; Name: "{app}\beatbul.ico"
 ; Before 1.0.0 the app was called Beat İndirici.
 Type: filesandordirs; Name: "{commoncf64}\VST3\Beat Indirici.vst3"
 Type: filesandordirs; Name: "{autopf}\Beat Indirici"
@@ -42,12 +44,11 @@ Source: "..\app\*.py"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\requirements.txt"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\ui\*"; DestDir: "{app}\app\ui"; Flags: ignoreversion
 Source: "..\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion
-Source: "beatbul.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Plugin}\*"; DestDir: "{commoncf64}\VST3\Beatbul.vst3"; Flags: ignoreversion recursesubdirs; Tasks: plugin
 
 [Icons]
-Name: "{autoprograms}\Beatbul"; Filename: "{app}\launcher\start.bat"; IconFilename: "{app}\beatbul.ico"
-Name: "{autodesktop}\Beatbul"; Filename: "{app}\launcher\start.bat"; IconFilename: "{app}\beatbul.ico"; Tasks: desktop
+Name: "{autoprograms}\Beatbul"; Filename: "{app}\launcher\start.bat"; IconFilename: "{app}\app\ui\beatbul.ico"
+Name: "{autodesktop}\Beatbul"; Filename: "{app}\launcher\start.bat"; IconFilename: "{app}\app\ui\beatbul.ico"; Tasks: desktop
 
 [Run]
 Filename: "{app}\launcher\start.bat"; Description: "Open Beatbul"; Flags: runasoriginaluser postinstall nowait skipifsilent shellexec

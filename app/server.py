@@ -25,9 +25,9 @@ OLD_FOLDER = FOLDER.with_name("Beatler")  # default before 1.0.0; stays in use w
 SETTINGS = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".config") / "Beatbul" / "settings.json"
 UI = Path(__file__).with_name("ui")
 STATIC = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript")}
+          "/app.js": ("app.js", "text/javascript"), "/logo.svg": ("logo.svg", "image/svg+xml")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-       "img-src https://i.ytimg.com; frame-src https://www.youtube.com; "
+       "img-src 'self' https://i.ytimg.com; frame-src https://www.youtube.com; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 

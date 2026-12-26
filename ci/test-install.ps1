@@ -44,6 +44,8 @@ $entries = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\U
 if ($entries.Count -ne 1) { throw "Entries in Installed apps: $($entries.DisplayName)" }
 Test-Packages
 Test-Home
+Add-Type -AssemblyName System.Drawing
+(New-Object Drawing.Icon "$root\app\ui\beatbul.ico").Dispose()  # the window cannot open with an icon that .NET cannot read
 
 # An environment that runs from a junction (version 0.5.0 made these) has to be rebuilt.
 $env:UV_PYTHON_INSTALL_DIR = "$root\python"
