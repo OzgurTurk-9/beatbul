@@ -322,7 +322,7 @@ public:
         status.setColour (Label::textColourId, Colours::white);
         addAndMakeVisible (status);
         setResizable (true, true);
-        setResizeLimits (720, 480, 2400, 1600);
+        setResizeLimits (720, 520, 2400, 1600);  // the interface needs at least this much room
         setSize (1100, 720);
         if (beat.backend == nullptr)
             beat.backend = std::make_unique<SharedResourcePointer<Backend>>();

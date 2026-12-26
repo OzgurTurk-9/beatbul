@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2
+
+- The interface adapts to the size of its window, in FL Studio and in the app. In a smaller window the video sits in the player bar instead of covering the beats and the downloads, the sections get the full width, and three beats fit next to each other.
+- The volume no longer overlaps the sections, and is there in small windows too.
+- The plugin window can no longer be made so small that the interface does not fit.
+
 ## 1.5.1
 
 - Setup allows Beatbul to save beats when Windows' "Controlled folder access" protects the Music folder, so the first download is no longer blocked. Uninstalling takes the permission back.
