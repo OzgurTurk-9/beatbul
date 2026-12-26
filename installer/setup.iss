@@ -55,6 +55,9 @@ Name: "{autodesktop}\Beatbul"; Filename: "{app}\launcher\start.bat"; IconFilenam
 [Run]
 Filename: "{app}\launcher\start.bat"; Description: "Open Beatbul"; Flags: runasoriginaluser postinstall nowait skipifsilent shellexec
 
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\launcher\allow.ps1"" -Root ""{#Data}"" -Remove"; Flags: runhidden; RunOnceId: "Allow"
+
 [UninstallDelete]
 ; Settings, followed channels and the download history stay.
 Type: filesandordirs; Name: "{#Data}\venv"
@@ -82,4 +85,8 @@ begin
       '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
     SuppressibleMsgBox('The files are installed, but the required packages could not be prepared. With an internet connection and FL Studio closed, ' +
       'open Beatbul from the Start menu; it shows the reason.', mbError, MB_OK, IDOK);
+  { Lets Beatbul save to the Music folder. If it fails, Beatbul still works wherever Windows does not block it. }
+  if not Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\launcher\allow.ps1') + '" -Root "' + ExpandConstant('{#Data}') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log('Beatbul was not added to the allowed apps of Controlled folder access.');
 end;

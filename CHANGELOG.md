@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- Setup allows Beatbul to save beats when Windows' "Controlled folder access" protects the Music folder, so the first download is no longer blocked. Uninstalling takes the permission back.
+
 ## 1.5.0
 
 - Beatbul updates itself. When it starts, it looks for a new version on GitHub, installs it and opens. Windows asks for permission first; if you choose No, the current version opens.

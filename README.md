@@ -28,6 +28,8 @@ BPM, key, sections, genres and moods are estimates unless the video states them.
 
 When it starts, Beatbul looks for a newer release on GitHub and installs it before it opens. Windows asks for permission first; if you decline, the current version opens. The update waits while another Beatbul window or a project with the plugin is open. Components such as yt-dlp are kept up to date in the background.
 
+Windows can protect folders such as Music from unknown programs (**Controlled folder access**). Setup adds Beatbul's own copy of Python to the allowed apps, so that beats can be saved there. Uninstalling removes it from the list.
+
 ### FL Studio
 
 1. Open **Options > Manage plugins** and select **Find installed plugins**.

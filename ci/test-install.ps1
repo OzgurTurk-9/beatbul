@@ -44,6 +44,7 @@ $entries = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\U
 if ($entries.Count -ne 1) { throw "Entries in Installed apps: $($entries.DisplayName)" }
 Test-Packages
 Test-Home
+& "$PSScriptRoot\test-allowed.ps1"
 Add-Type -AssemblyName System.Drawing
 (New-Object Drawing.Icon "$root\app\ui\beatbul.ico").Dispose()  # the window cannot open with an icon that .NET cannot read
 & "$root\venv\Scripts\python.exe" -X utf8 "$PSScriptRoot\try_similar.py"
