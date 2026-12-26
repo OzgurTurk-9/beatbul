@@ -1,0 +1,154 @@
+name: Build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A commit that was already built and tested on another branch is not built again on main; its setup is released.
+  tested:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success&event=push" --jq '[.workflow_runs[].id][0] // empty')
+          if [ -n "$run" ]; then
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=setup" --jq '[.artifacts[]|select(.expired|not)]|length')
+            [ "$count" -gt 0 ] || run=
+          fi
+          echo "Tested build: ${run:-none}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: tested
+    if: needs.tested.outputs.run == ''
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the app
+        shell: powershell
+        run: .\launcher\start.ps1 -InstallOnly
+      - name: Python tests
+        shell: powershell
+        run: |
+          $root = "$env:LOCALAPPDATA\Beatbul"
+          & "$root\uv.exe" pip install --quiet --python "$root\venv\Scripts\python.exe" pytest
+          & "$root\venv\Scripts\python.exe" -X utf8 -m pytest -q tests
+      - name: Try the real YouTube
+        continue-on-error: true
+        shell: powershell
+        run: |
+          & "$env:LOCALAPPDATA\Beatbul\venv\Scripts\python.exe" -X utf8 ci\try_youtube.py
+      # Keeps JUCE compiled between runs, so that only changed files are compiled.
+      - uses: actions/cache/restore@v4
+        with:
+          path: build
+          key: plugin-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: plugin-
+      - name: Build the plugin
+        shell: pwsh
+        run: |
+          if (-not (Test-Path build\webview2)) {
+            nuget install Microsoft.Web.WebView2 -Source https://api.nuget.org/v3/index.json -OutputDirectory build\webview2
+          }
+          cmake -S plugin -B build -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$pwd\build\webview2"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+      - uses: actions/cache/save@v4
+        with:
+          path: build
+          key: plugin-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build the setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (Get-Content VERSION).Trim()
+          & $iscc "/DVersion=$version" "/DPlugin=$pwd\build\Beatbul_artefacts\Release\VST3\Beatbul.vst3" installer\setup.iss
+          exit $LASTEXITCODE
+      - name: Install over the last Beat Indirici version
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.9.2 --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir old
+          .\ci\test-install.ps1 (Get-Item dist\*.exe).FullName (Get-Item old\*.exe).FullName
+      - name: Startup and background update
+        shell: powershell
+        run: .\ci\test-startup.ps1
+      - name: Validate the installed plugin with pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip pluginval
+          $p = Start-Process pluginval\pluginval.exe -Wait -PassThru -NoNewWindow -RedirectStandardOutput pluginval.txt -ArgumentList '--strictness-level 5 --timeout-ms 120000 --validate "C:\Program Files\Common Files\VST3\Beatbul.vst3"'
+          Get-Content pluginval.txt | Select-Object -Last 60
+          exit $p.ExitCode
+      - name: Open and close the plugin window
+        shell: powershell
+        run: .\ci\test-plugin-window.ps1 (Get-Item "build\WindowTest_artefacts\Release\Window Test.exe").FullName "C:\Program Files\Common Files\VST3\Beatbul.vst3"
+      - name: Run the standalone plugin
+        shell: powershell
+        run: .\ci\test-standalone.ps1 "build\Beatbul_artefacts\Release\Standalone\Beatbul.exe" "$pwd\screen.png"
+      - name: Uninstall
+        shell: powershell
+        run: .\ci\test-uninstall.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: dist/*.exe
+          if-no-files-found: error
+
+  # Informational: YouTube can block GitHub's machines.
+  app-window:
+    needs: tested
+    if: needs.tested.outputs.run == ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the app
+        shell: powershell
+        run: .\launcher\start.ps1 -InstallOnly
+      - name: Try the app window with the real YouTube
+        shell: powershell
+        run: |
+          & "$env:LOCALAPPDATA\Beatbul\venv\Scripts\python.exe" -X utf8 ci\try_app_window.py
+
+  # Releases the version in the VERSION file, unless it is already out. The notes are its section of CHANGELOG.md.
+  release:
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.windows.result == 'success' || needs.tested.outputs.run != '') }}
+    needs: [tested, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+          path: dist
+          run-id: ${{ needs.tested.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already released"; exit 0; fi
+          awk -v v="## $version" 'index($0, "## ") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
+          gh release create "v$version" dist/*.exe --target "$GITHUB_SHA" --title "Beatbul $version" --notes-file notes.md

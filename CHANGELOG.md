@@ -1,0 +1,50 @@
+# Changelog
+
+## 1.0.0
+
+- Beat Indirici is now called Beatbul.
+- The app, the FL Studio plugin and the setup are in English.
+- Your settings, channels, sign-in and download history move over automatically, and the old app and plugin are removed.
+- FL Studio: scan for plugins once more after the update (Options > Manage plugins > Find installed plugins).
+
+## 0.9.2
+
+- FL Studio plugin: removed "Play in project".
+- FL Studio plugin: added a "Change key" button to the downloads list, for dragging a beat in another key.
+
+## 0.9.1
+
+- The app opens without waiting for the update check. Updates download in the background and apply at the next start.
+- Each beat is downloaded once. Loops, WAV and MP3 share the same audio.
+- Searches from the last 10 minutes load instantly.
+- FL Studio plugin: downloaded beats are prepared for the project tempo right away.
+
+## 0.9.0
+
+- FL Studio plugin: play a downloaded beat through the mixer, in time with the project.
+- FL Studio plugin: change the key of a beat in semitones and drag the result to the Playlist.
+- Section loops play without a gap and are exactly 4, 8 or 16 bars long.
+
+## 0.8.0
+
+- Sort search results by relevance, date or views, and filter them by upload date.
+- Sort channels by newest or most viewed.
+
+## 0.7.0
+
+- Sections such as the intro, hook and outro are found while a beat plays. Click one to loop it.
+- FL Studio plugin: closing and reopening the window no longer reloads the page.
+- The downloads list includes earlier downloads and beats already in the folder.
+
+## 0.6.0
+
+- Beats play in YouTube's own embedded player.
+- Sign in with Google in the app to see the channels you subscribe to.
+
+## 0.5.1
+
+- Fixed Python failing to start after installation on some computers (error 448).
+
+## 0.5.0
+
+- First release: one setup for the Windows app and the FL Studio plugin.

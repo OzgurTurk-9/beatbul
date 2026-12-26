@@ -1,8 +1,6 @@
-import functools, http.server, re, subprocess, sys, threading
-from pathlib import Path
+import functools, http.server, re, subprocess, threading
 import imageio_ffmpeg, pytest
-sys.path.insert(0, str(Path(__file__).parents[1]))
-import beat_core as core
+import core
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -25,7 +23,7 @@ def server(tmp_path):
 
 
 def test_download_both(server, tmp_path):
-    seen, out = [], tmp_path / "Çıktı klasörü"
+    seen, out = [], tmp_path / "Çıktı folder"
     beat = core._download(server, ["wav", "mp3"], out, seen.append)
     wav, mp3 = beat.files
     assert re.search(r"pcm_s24le.*44100 Hz, stereo", probe(wav))
@@ -44,7 +42,7 @@ def test_failure_is_readable(server, tmp_path):
 @pytest.mark.parametrize("url,ok", [
     ("https://www.youtube.com/watch?v=abc&list=x", True), ("https://youtu.be/abc", True),
     ("https://music.youtube.com/watch?v=a", True), ("https://notyoutube.com/a", False),
-    ("https://youtube.com.evil.com/a", False), ("file:///etc/passwd", False), ("merhaba", False)])
+    ("https://youtube.com.evil.com/a", False), ("file:///etc/passwd", False), ("hello", False)])
 def test_urls(url, ok):
     assert core.is_youtube_url(url) is ok
 
