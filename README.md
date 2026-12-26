@@ -83,3 +83,7 @@ Every push builds the setup on Windows, installs it over an older version, valid
 1. Change `VERSION` and add a section for it to `CHANGELOG.md`.
 2. Push to the `hizli-derleme` branch and wait for the build to pass. Always use this branch, because the compiled plugin is cached per branch.
 3. Fast-forward `main` to the same commit. The tested setup is released without building it again.
+
+## Copyright
+
+© 2026 Özgür ([OzgurTurk-9](https://github.com/OzgurTurk-9)). All rights reserved. The code is public to read, but no license is given to copy, change or distribute it. The third-party components it uses keep their own licenses.
