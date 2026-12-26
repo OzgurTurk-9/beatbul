@@ -1,8 +1,11 @@
 # Sets up everything in %LOCALAPPDATA%\Beatbul, then starts the app.
 # -InstallOnly installs without starting. -Update runs hidden while the app is open: it looks for newer
 # parts and leaves them ready, and the next start switches to them.
+# -Upgraded is given to the new version of this script after an upgrade, so that it does not look for another one.
+# -Releases is where the latest version of Beatbul is looked up; ci/test-upgrade.ps1 points it to its own server.
 # ASCII only: Windows PowerShell 5.1 misreads UTF-8 files that have no BOM.
-param([switch]$InstallOnly, [switch]$Update)
+param([switch]$InstallOnly, [switch]$Update, [switch]$Upgraded,
+    [string]$Releases = 'https://api.github.com/repos/OzgurTurk-9/beatbul/releases/latest')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -43,6 +46,67 @@ if ($Update) {
         $lock.Close()
     }
     exit 0
+}
+
+# Is a window or plugin of Beatbul open? Its files cannot be replaced then.
+function Test-Open {
+    $venvs = (Join-Path $root 'venv') + '\*'
+    [bool](Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
+        Where-Object { $_.ExecutablePath -like $venvs })
+}
+function Test-PluginLoaded {
+    foreach ($process in Get-Process) {
+        $modules = try { @($process.Modules.ModuleName) -ne $null } catch { @() }
+        if ($modules -contains 'Beatbul.vst3') { return $true }
+        # FL Studio run as administrator does not show what it has loaded.
+        if (-not $modules -and $process.Name -match '^FL(64)?$') { return $true }
+    }
+    $false
+}
+
+# Installs the latest release over this one. Returns whether it did; whatever goes wrong, the current version still opens.
+function Install-Latest {
+    $folder = Split-Path $PSScriptRoot
+    $setup = Join-Path $root 'Beatbul-Setup.exe'
+    $lock = $null
+    try {
+        $release = Invoke-RestMethod -UseBasicParsing $Releases -TimeoutSec 5
+        $version = $release.tag_name -replace '^v'
+        if ([version]$version -le [version](Get-Content (Join-Path $folder 'VERSION') -Raw).Trim()) { return $false }
+        if ((Test-Open) -or (Test-PluginLoaded)) {
+            Write-Host "Beatbul $version will be installed when Beatbul is opened with FL Studio closed."
+            return $false
+        }
+        $lock = [IO.File]::Open((Join-Path $root 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        Write-Host "Updating Beatbul to $version..."
+        $asset = $release.assets | Where-Object { $_.name -eq "Beatbul-Setup-$version.exe" }
+        Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $setup -TimeoutSec 60
+        if ("sha256:$((Get-FileHash $setup -Algorithm SHA256).Hash)" -ne $asset.digest) { throw 'The download is damaged.' }
+        # Keep what was chosen at the first installation.
+        $tasks = @()
+        if (Test-Path (Join-Path $env:CommonProgramFiles 'VST3\Beatbul.vst3')) { $tasks += 'plugin' }
+        if (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Beatbul.lnk')) { $tasks += 'desktop' }
+        # Without NOCLOSEAPPLICATIONS a silent setup could close FL Studio.
+        $process = Start-Process $setup -PassThru -ArgumentList (
+            "/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /TASKS=`"$($tasks -join ',')`"")
+        $process.WaitForExit()
+        if ($process.ExitCode) { throw "The setup was cancelled or failed ($($process.ExitCode))." }
+        return $true
+    }
+    catch {
+        Write-Host "Could not update Beatbul: $_"
+        return $false
+    }
+    finally {
+        if ($lock) { $lock.Close() }
+        Remove-Item $setup -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Only an installed copy is upgraded, not a clone of the repository.
+if (-not $InstallOnly -and -not $Upgraded -and (Test-Path (Join-Path (Split-Path $PSScriptRoot) 'unins000.exe')) -and (Install-Latest)) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Upgraded
+    exit $LASTEXITCODE
 }
 
 # Before 1.0.0 the app was called Beat Indirici. Bring its settings along once, then clear what is left of it.
@@ -107,10 +171,7 @@ if (-not $ready) {
 $installed = $ready -and (Test-Path $marker) -and "$(Get-Content $marker)".Trim() -eq $hash
 if ($installed -and -not $InstallOnly -and (Test-Path $next)) {
     # Files in use cannot be replaced, so wait for a start with no other window or plugin open.
-    $venvs = (Join-Path $root 'venv') + '\*'
-    $open = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
-        Where-Object { $_.ExecutablePath -like $venvs }
-    if (-not $open) {
+    if (-not (Test-Open)) {
         Remove-Item $marker
         & $uv pip install --quiet --offline --python $python -r $next
         $installed = $LASTEXITCODE -eq 0

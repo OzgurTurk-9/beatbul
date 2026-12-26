@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Beatbul updates itself. When it starts, it looks for a new version on GitHub, installs it and opens. Windows asks for permission first; if you choose No, the current version opens.
+- The update waits while another Beatbul window or a project with the plugin is open, so it never closes FL Studio.
+
 ## 1.4.0
 
 - "My channels" now has all beats of the channels you follow, not only their last 15 videos. The first time, they are read in the background, which can take several minutes with many channels. After that the list opens right away.

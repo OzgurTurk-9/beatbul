@@ -88,6 +88,9 @@ jobs:
       - name: Startup and background update
         shell: powershell
         run: .\ci\test-startup.ps1
+      - name: Upgrade to the latest release at startup
+        shell: powershell
+        run: .\ci\test-upgrade.ps1 (Get-Item dist\*.exe).FullName
       - name: Validate the installed plugin with pluginval
         shell: pwsh
         run: |

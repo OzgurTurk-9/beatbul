@@ -44,6 +44,7 @@ Source: "..\app\*.py"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\*.npz"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\requirements.txt"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\ui\*"; DestDir: "{app}\app\ui"; Flags: ignoreversion
+Source: "..\VERSION"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion
 Source: "{#Plugin}\*"; DestDir: "{commoncf64}\VST3\Beatbul.vst3"; Flags: ignoreversion recursesubdirs; Tasks: plugin
 

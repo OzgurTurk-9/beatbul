@@ -26,7 +26,7 @@ BPM, key, sections, genres and moods are estimates unless the video states them.
 2. Download `Beatbul-Setup-<version>.exe` from the [latest release](../../releases/latest) and run it. Setup needs an internet connection.
 3. The setup is not signed. If Windows warns about it, choose **More info**, then **Run anyway**.
 
-Beatbul keeps its components up to date in the background and applies updates the next time it starts.
+When it starts, Beatbul looks for a newer release on GitHub and installs it before it opens. Windows asks for permission first; if you decline, the current version opens. The update waits while another Beatbul window or a project with the plugin is open. Components such as yt-dlp are kept up to date in the background.
 
 ### FL Studio
 
@@ -49,7 +49,7 @@ The interface is a web page served by a small Python server that only listens on
 | Path | Contents |
 | --- | --- |
 | `app/` | Python server, audio analysis and the interface (`app/ui/`) |
-| `launcher/` | Installs the Python environment, starts the app, stages updates |
+| `launcher/` | Installs the Python environment, starts the app, installs updates |
 | `plugin/` | VST3 plugin (JUCE) and a program that tests its window |
 | `installer/` | Inno Setup script for the setup program |
 | `tests/` | Python tests |
@@ -83,7 +83,7 @@ Every push builds the setup on Windows, installs it over an older version, valid
 
 1. Change `VERSION` and add a section for it to `CHANGELOG.md`.
 2. Push to the `hizli-derleme` branch and wait for the build to pass. Always use this branch, because the compiled plugin is cached per branch.
-3. Fast-forward `main` to the same commit. The tested setup is released without building it again.
+3. Fast-forward `main` to the same commit. The tested setup is released without building it again. Installed copies upgrade to it the next time they start, so keep the name of the setup file as it is.
 
 ## Copyright
 
