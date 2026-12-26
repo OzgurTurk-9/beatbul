@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Right-click a text field to cut, copy, paste or select all.
+- Right-click a beat in a list, in the player or under Downloads to play it, copy its YouTube link or title, open it on YouTube, find similar beats or download it.
+- Right-click selected text to copy it.
+
 ## 1.2.0
 
 - New "Similar" tab: type an artist, or paste a YouTube or Spotify link to a song, and get beats that suit it.

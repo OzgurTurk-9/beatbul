@@ -729,6 +729,7 @@ function renderJobs() {
       } else line.append(open);
     } else line.append(el("span", job.state === "failed" ? "bad" : "", jobStatus(job)));
     item.dataset.path = job.path;
+    item.dataset.job = job.id;
     if (job.info) item.append(el("p", "job-info", job.info));
     if (job.state === "running") {
       const bar = el("progress");
@@ -838,6 +839,108 @@ function prepareTone() {
 $("tone-down").addEventListener("click", () => changeTone(-1));
 $("tone-up").addEventListener("click", () => changeTone(1));
 $("tone-close").addEventListener("click", () => { toned = null; prepareTone(); });
+
+/* Right-click menu. Focus stays where it was, so the selection in a text field stays visible. */
+let menu = null;
+
+function closeMenu() {
+  menu?.remove();
+  menu = null;
+}
+
+// Each item is [label, action], [label, null] if it is not available now, or null for a line.
+function openMenu(items, x, y, parent) {
+  menu = el("div");
+  menu.id = "menu";
+  menu.setAttribute("role", "menu");
+  for (const item of items) {
+    if (!item) { menu.append(el("hr")); continue; }
+    const [label, action] = item, button = el("button", "", label);
+    button.setAttribute("role", "menuitem");
+    button.disabled = !action;
+    button.addEventListener("click", () => { closeMenu(); action(); });
+    button.addEventListener("pointermove", () => pick(button));
+    menu.append(button);
+  }
+  menu.addEventListener("mousedown", (event) => event.preventDefault());
+  parent.append(menu);
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, y + menu.offsetHeight + 8 > innerHeight ? y - menu.offsetHeight : y)}px`;
+}
+
+function pick(button) {
+  menu.querySelector(".picked")?.classList.remove("picked");
+  button.classList.add("picked");
+}
+
+const copyText = (text) => navigator.clipboard.writeText(text).catch(() => message("Could not copy. Try again.", true));
+
+async function paste(field) {
+  try {
+    const { text } = await api("/api/clipboard");
+    field.focus();
+    // Unlike setting the value, this can be undone with Ctrl+Z.
+    if (text.trim()) document.execCommand("insertText", false, text.trim().replace(/\s*[\r\n]+\s*/g, " "));
+  } catch (error) { message(error.message, true); }
+}
+
+function fieldMenu(field) {
+  const selected = field.selectionStart !== field.selectionEnd;
+  const run = (name) => () => { field.focus(); document.execCommand(name); };
+  return [["Cut", selected && run("cut")], ["Copy", selected && run("copy")], ["Paste", () => paste(field)], null,
+    ["Select all", field.value && run("selectAll")]];
+}
+
+function beatMenu(video) {
+  const link = `${YOUTUBE}/watch?v=${video.id}`;
+  const playing = current?.id === video.id;
+  return [
+    [playing && player.playing ? "Pause" : "Play", () => (playing ? toggle() : listen(video))], null,
+    ["Copy link", () => copyText(link)],
+    ["Copy title", () => copyText(video.title)],
+    ["Open on YouTube", () => window.open(link, "_blank", "noopener")], null,
+    ["Find similar beats", () => { $("similar-query").value = link; openTab("similar"); findSimilar(link); }], null,
+    ...["wav", "mp3"].map((format) => {
+      const name = format.toUpperCase(), state = jobFor(video.id, format)?.state;
+      if (state === "queued" || state === "running") return [`Downloading ${name}…`, null];
+      return [state === "done" ? `Show ${name} in folder` : `Download ${name}`, () => download(video, format)];
+    }),
+  ];
+}
+
+function jobMenu(job) {
+  // Files that were put in the folder by hand have no video.
+  if (job.video) return beatMenu({ id: job.video, title: job.title, channel: "", duration: 0 });
+  return [["Copy title", () => copyText(job.title)], ["Show in folder", () => openFolder(job.id)]];
+}
+
+document.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  closeMenu();
+  const { target } = event;
+  const field = target.closest("input[type=search], input[type=text]");
+  const beat = target.closest(".card"), row = target.closest("[data-job]");
+  const video = beat ? shown.find((v) => v.id === beat.dataset.id) : target.closest("#player") && current;
+  const job = row && jobs.find((j) => j.id === row.dataset.job);
+  const text = field ? "" : getSelection().toString().trim();
+  const items = field ? fieldMenu(field) : video ? beatMenu(video) : job ? jobMenu(job) : [];
+  if (text) items.unshift(["Copy", () => copyText(text)], ...(items.length ? [null] : []));
+  if (items.length) openMenu(items, event.clientX, event.clientY, target.closest("dialog") || document.body);
+});
+document.addEventListener("pointerdown", (event) => { if (!event.target.closest("#menu")) closeMenu(); }, true);
+document.addEventListener("scroll", closeMenu, true);
+addEventListener("resize", closeMenu);
+addEventListener("blur", closeMenu);
+document.addEventListener("keydown", (event) => {
+  if (!menu) return;
+  const choices = [...menu.querySelectorAll("button:enabled")], picked = menu.querySelector(".picked");
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (step) pick(choices.at(picked ? (choices.indexOf(picked) + step) % choices.length : step > 0 ? 0 : -1));
+  else if (event.key === "Enter" && picked) picked.click();
+  else closeMenu();
+  // Any other key closes the menu and then does what it normally does.
+  if (step || event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.stopPropagation(); }
+}, true);
 
 /* Events */
 $("search").addEventListener("submit", (event) => {

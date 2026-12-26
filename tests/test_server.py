@@ -25,6 +25,12 @@ def call(app, path, body=None, **headers):
         return e.code, json.loads(e.read())
 
 
+def test_clipboard(app, monkeypatch):
+    monkeypatch.setattr("clipboard.read", lambda: "copied")
+    assert call(app, "api/clipboard") == (200, {"text": "copied"})
+    assert call(app, "api/clipboard", **{"X-Token": "x"})[0] == 403
+
+
 def test_rejects_other_sites(app):
     assert call(app, "api/jobs", **{"X-Token": "x"})[0] == 403
     assert call(app, "api/jobs", Host="evil.com")[0] == 403

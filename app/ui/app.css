@@ -188,6 +188,12 @@ body.jobs-open #video { right: 364px; }
 #now-actions { margin: 0; }
 #now-actions button:not(.done):not(:disabled) { background: var(--accent); color: var(--on-accent); }
 
+#menu { position: fixed; z-index: 6; min-width: 200px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: 0 12px 40px rgb(0 0 0 / .6); font-size: 14px; text-align: left; user-select: none; }
+#menu button { display: block; width: 100%; padding: 6px 12px; border-radius: 7px; text-align: left; white-space: nowrap; }
+#menu .picked { background: var(--hover); }
+#menu button:disabled { background: none; color: var(--muted); opacity: .6; cursor: default; }
+#menu hr { margin: 5px 12px; border: 0; border-top: 1px solid var(--line); }
+
 @media (max-width: 980px) {
   body.jobs-open main { margin-right: 0; }
   body.jobs-open #video { right: 18px; bottom: 134px; z-index: 5; }

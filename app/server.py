@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import clipboard
 import core
 from channels import Channels, is_channel_id
 from sections import Sections
@@ -251,6 +252,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(self.server.jobs.list())
         if url.path == "/api/settings":
             return self._json(self.server.settings.data())
+        if url.path == "/api/clipboard":
+            try:
+                return self._json({"text": clipboard.read()})
+            except OSError as exc:
+                return self._json({"error": str(exc)}, 502)
         if url.path == "/api/tags":
             return self._json({kind: [[n, tag(n)] for n in names] for kind, names in (("genres", GENRES), ("moods", MOODS))})
         if url.path == "/api/channels":
