@@ -55,9 +55,13 @@ if (Test-Path $old) {
         $to = Join-Path $root $moves[$name]
         if ((Test-Path $from) -and -not (Test-Path $to)) { Move-Item $from $to -ErrorAction SilentlyContinue }
     }
-    $rebuilt = 'uv.exe', 'python', 'venv', 'cache', 'uygulama', 'eklenti-tarayici', 'ses-onbellek', 'hazirlik', 'bolumler.json',
+    $rebuilt = 'uv.exe', 'uvw.exe', 'uvx.exe', 'python', 'venv', 'cache', 'uygulama', 'eklenti-tarayici', 'ses-onbellek', 'hazirlik', 'bolumler.json',
         'kurulu.txt', 'kurulu-surumler.txt', 'guncel.txt', 'guncel.tmp', 'guncelle.lock'
-    foreach ($name in $rebuilt) { Remove-Item (Join-Path $old $name) -Recurse -Force -ErrorAction SilentlyContinue }
+    foreach ($name in $rebuilt) {
+        $from = Join-Path $old $name
+        # Remove-Item stumbles over the folder junctions that uv makes; rd removes them without following them.
+        if (Test-Path $from -PathType Container) { cmd /c rd /s /q "$from" } else { Remove-Item $from -Force -ErrorAction SilentlyContinue }
+    }
     if (-not (Get-ChildItem $old -Force)) { Remove-Item $old -Force -ErrorAction SilentlyContinue }
 }
 

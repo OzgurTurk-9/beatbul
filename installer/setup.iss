@@ -62,6 +62,7 @@ Type: filesandordirs; Name: "{#Data}\audio-cache"
 Type: filesandordirs; Name: "{#Data}\plugin-browser"
 Type: filesandordirs; Name: "{#Data}\youtube-session"
 Type: filesandordirs; Name: "{#Data}\update-trial"
+Type: files; Name: "{#Data}\uv*.exe"
 Type: files; Name: "{#Data}\installed*.txt"
 Type: files; Name: "{#Data}\update.*"
 

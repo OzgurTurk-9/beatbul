@@ -38,6 +38,7 @@ foreach ($f in "$root\app\headless.py", "$root\app\ui\index.html", "$root\venv\S
 if ((Get-Content "$root\settings.json" -Raw) -notmatch 'Beats here') { throw 'The old settings were lost.' }
 $left = @($old, "$plugins\Beat Indirici.vst3", "$env:ProgramFiles\Beat Indirici") | Where-Object { Test-Path $_ }
 $left += @(Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:PUBLIC\Desktop" -Filter 'Beat *.lnk').FullName
+if (Test-Path $old) { Get-ChildItem $old -Force -Recurse | Select-Object -First 20 -ExpandProperty FullName }
 if ($left) { throw "Left over from the old version: $left" }
 $entries = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Beat*' })
 if ($entries.Count -ne 1) { throw "Entries in Installed apps: $($entries.DisplayName)" }
