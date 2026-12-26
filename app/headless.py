@@ -59,7 +59,6 @@ def main() -> None:
     server = Server()
     server.pick_folder = pick_folder
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    server.channels.keep_synced()
     temp = args.address_file.with_suffix(".tmp")
     temp.write_text(server.url, encoding="ascii")
     temp.replace(args.address_file)

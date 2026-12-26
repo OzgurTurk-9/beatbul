@@ -10,7 +10,7 @@ from server import UI, Server
 def main():
     server = Server()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    server.channels.keep_synced()
+    server.channels.keep_synced()  # not in the plugin: the hidden window takes the keyboard for a moment
     try:
         import webview
         if sys.platform == "win32":

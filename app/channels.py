@@ -37,7 +37,7 @@ REST = 1800
 SYNC_EVERY = 6 * 3600
 MANY = 900  # subscriptions; YouTube lists at most about 985 of them, not always the same ones
 NO_MUSIC_KEEP = 7 * 86400  # after this a channel without music gets another look
-LARGEST = 3000  # videos of one channel
+LARGEST = 10000  # videos of one channel
 _ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
 _NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
        "m": "http://search.yahoo.com/mrss/"}
@@ -61,7 +61,7 @@ class Channels:
         self._removed: set[str] = set()  # taken off the list here although the subscription goes on
         self._kept: set[str] = set()  # added by hand, so shown whether they have music or not
         self._synced = 0.0
-        self._read_at = None  # the file's time when it was read; the app and the plugin share it
+        self._read_at = None  # the version of the file that was read; the app and the plugin share it
         self.login = {"state": "idle", "message": ""}
         self._catalogue = Catalogue(file.with_name("videos.db"))
         self._list: tuple[tuple, list[dict]] = ((), [])  # the order that is being paged through
@@ -73,10 +73,14 @@ class Channels:
         with self._lock:
             self._load()
 
+    def _version(self) -> tuple:
+        now = self._file.stat()
+        return now.st_mtime_ns, now.st_size, now.st_ino  # Windows gives files written within 15 ms the same time
+
     def _load(self) -> None:
         """Reads the file again if the other program changed it."""
         try:
-            changed = self._file.stat().st_mtime_ns
+            changed = self._version()
             if changed == self._read_at:
                 return
             data = json.loads(self._file.read_text(encoding="utf-8"))
@@ -105,7 +109,7 @@ class Channels:
         temp.write_text(json.dumps({"channels": self._channels, "subscribed": sorted(self._subscribed), "removed": sorted(self._removed),
                                     "kept": sorted(self._kept), "synced": self._synced}, ensure_ascii=False), encoding="utf-8")
         temp.replace(self._file)
-        self._read_at = self._file.stat().st_mtime_ns
+        self._read_at = self._version()
 
     def _left_out(self) -> set[str]:
         return self._catalogue.without_music() - self._kept
