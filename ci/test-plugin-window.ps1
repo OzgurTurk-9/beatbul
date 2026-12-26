@@ -8,8 +8,7 @@ $env:TEST_TRACE = "$env:RUNNER_TEMP\requests.txt"
 
 function Test-Window([switch]$Playing) {
     Remove-Item $log, $env:TEST_TRACE -ErrorAction SilentlyContinue
-    $env:TEST_TONE = if ($Playing) { '1' } else { '' }
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = if ($Playing) { '--autoplay-policy=no-user-gesture-required' } else { '' }
+    $env:TEST_PLAYING = if ($Playing) { '1' } else { '' }
     $p = Start-Process $Exe -ArgumentList "`"$Plugin`" `"$log`"" -PassThru
     $null = $p.Handle
     Start-Sleep 15
@@ -44,7 +43,7 @@ function Test-Window([switch]$Playing) {
 
 Copy-Item "$app\headless.py" "$env:RUNNER_TEMP\headless.py"
 try {
-    # A temporary server that logs each request with its time, and a page that can play a tone
+    # A temporary server that logs each request with its time, and a page that can say that a beat is playing
     @'
 import os, time
 import server
@@ -54,20 +53,19 @@ def do_GET(self):
     with open(os.environ["TEST_TRACE"], "a") as f: f.write(f"{int(time.time() * 1000)} {self.path}\n")
     ask(self)
 server.Handler.do_GET = do_GET
-if os.environ.get("TEST_TONE"):
-    server.STATIC["/app.js"] = ("app-tone.js", "text/javascript")
+if os.environ.get("TEST_PLAYING"):
+    server.STATIC["/app.js"] = ("app-playing.js", "text/javascript")
 main()
 '@ | Set-Content "$app\headless.py" -Encoding ascii
     Copy-Item "$env:RUNNER_TEMP\headless.py" "$app\headless_original.py"
-    Copy-Item "$app\ui\app.js" "$app\ui\app-tone.js"
-    Add-Content "$app\ui\app-tone.js" 'const testContext = new AudioContext(), testTone = testContext.createOscillator(); testTone.connect(testContext.destination); testTone.start();'
+    Copy-Item "$app\ui\app.js" "$app\ui\app-playing.js"
+    Add-Content "$app\ui\app-playing.js" 'player.playing = true; markCurrent();'
     'Nothing playing'
     Test-Window
-    Start-Sleep 5  # lets the browser close, because it is shared by all windows and keeps its settings
     'Playing'
     Test-Window -Playing
 } finally {
     Copy-Item "$env:RUNNER_TEMP\headless.py" "$app\headless.py" -Force
-    Remove-Item "$app\headless_original.py", "$app\ui\app-tone.js" -ErrorAction SilentlyContinue
-    Remove-Item Env:TEST_TONE, Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+    Remove-Item "$app\headless_original.py", "$app\ui\app-playing.js" -ErrorAction SilentlyContinue
+    Remove-Item Env:TEST_PLAYING -ErrorAction SilentlyContinue
 }

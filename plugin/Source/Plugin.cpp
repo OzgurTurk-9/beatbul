@@ -107,7 +107,9 @@ private:
 class Browser final : public WebBrowserComponent
 {
 public:
-    Browser (const Options& options, String home) : WebBrowserComponent (options), homeUrl (std::move (home))
+    Browser (const Options& options, String home)
+        : WebBrowserComponent (options.withEventListener ("playing", [this] (const var& event) { playing = event; })),
+          homeUrl (std::move (home))
     {
        #if JUCE_WINDOWS
         webView2Created = [] (WebBrowserComponent& component, void* view)
@@ -118,16 +120,7 @@ public:
        #endif
     }
 
-    bool isPlaying() const
-    {
-        BOOL playing = FALSE;
-       #if JUCE_WINDOWS
-        Microsoft::WRL::ComPtr<ICoreWebView2_8> view;
-        if (webView != nullptr && SUCCEEDED (webView.As (&view)))
-            view->get_IsDocumentPlayingAudio (&playing);
-       #endif
-        return playing;
-    }
+    bool isPlaying() const { return playing; }
 
     // Stops the page's scripts and lets Windows take back memory. Only works while the page is hidden; showing it wakes it up.
     // Returns true once there is nothing left to do.
@@ -158,6 +151,7 @@ public:
 
 private:
     String homeUrl;
+    bool playing = false;  // as reported by the page
    #if JUCE_WINDOWS
     Microsoft::WRL::ComPtr<ICoreWebView2> webView;
    #endif
@@ -265,7 +259,7 @@ private:
 
     void timerCallback() override
     {
-        // It is also silent for a few seconds between two beats, so do not sleep at the first sign of silence.
+        // Nothing plays for a few seconds between two beats, so do not sleep right away.
         silentChecks = browser.isPlaying() ? 0 : silentChecks + 1;
         if (silentChecks >= 2 && browser.sleep())
             stopTimer();

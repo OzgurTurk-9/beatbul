@@ -531,6 +531,7 @@ function position() {
 }
 
 function markCurrent() {
+  plugin?.emitEvent("playing", player.playing);  // keeps the page awake while the plugin window is closed
   const state = player.playing ? PAUSE : PLAY;
   $("play-icon").setAttribute("d", state);
   $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play");
