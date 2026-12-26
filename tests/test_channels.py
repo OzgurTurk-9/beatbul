@@ -1,4 +1,4 @@
-import json, threading
+import json, threading, time
 from pathlib import Path
 import pytest
 import core, channels
@@ -44,7 +44,7 @@ def test_login_window():
     import login
     window, result = Window(), {}
     login.watch(window, result, pause=0)
-    assert result == {"channels": {C1: "One", C2: "Two"}} and window.loaded == [login.CHANNELS]
+    assert result == {"channels": {C1: "One", C2: "Two"}, "complete": True} and window.loaded == [login.CHANNELS]
 
 
 def test_login_and_logout(app, monkeypatch, tmp_path):
@@ -68,6 +68,20 @@ FEED = f"""<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media=
 <entry><yt:videoId>aaaaaaaaaaa</yt:videoId><title>Vlog</title><published>2026-12-21T10:00:00+00:00</published></entry></feed>""".encode()
 
 
+def read(c):
+    c.feed(); c._reader.join(5)
+    return c
+
+
+def names(c, **k):
+    return [v["title"] for v in c.feed(**k)["videos"]]
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr(channels, "RETRY", 0)
+
+
 def test_feed_and_fallback(tmp_path, monkeypatch):
     c = channels.Channels(tmp_path / "c.json"); c.add({C1: "One", C2: "Two"})
     def fake(url, *a):
@@ -75,25 +89,92 @@ def test_feed_and_fallback(tmp_path, monkeypatch):
         return FEED
     monkeypatch.setattr(channels, "_get", fake)
     monkeypatch.setattr(core, "_extract", lambda *a, **k: {"entries": [{"id": "bbbbbbbbbbb", "title": "Beat", "timestamp": 1}]})
-    out = c.feed()
-    assert [(v["title"], v["beat"], v["channel"]) for v in out["videos"]] == [("Vlog", False, "One"), ("Dark Type Beat", True, "One"), ("Beat", True, "Two")]
+    monkeypatch.setattr(channels, "_all", lambda channel: [])
+    assert names(read(c)) == ["Vlog", "Dark Type Beat", "Beat"]
+    out = c.feed(beats=True)
+    assert [(v["title"], v["channel"]) for v in out["videos"]] == [("Dark Type Beat", "One"), ("Beat", "Two")] and out["total"] == 2
+    assert c.feed(start=2)["videos"][0]["title"] == "Beat" and names(c, only=C2) == ["Beat"]
+    # When YouTube does not answer, and after a restart, what is known stays.
     def down(*a, **k): raise core.BeatError("x")
     monkeypatch.setattr(core, "_extract", down)
-    out = c.feed(fresh=True)
-    assert out["failed"] == 1 and len(out["videos"]) == 3
+    monkeypatch.setattr(channels, "FEED_KEEP", -1)
+    c = channels.Channels(tmp_path / "c.json")
+    assert len(names(read(c))) == 3
+    c._reader.join(5)
+    assert c.reading()["failed"] == 1 and c.reading()["what"] == ""
 
 
-def test_popular(tmp_path, monkeypatch):
-    c = channels.Channels(tmp_path / "c.json"); c.add({C1: "One", C2: "Two"})
-    seen = []
-    monkeypatch.setattr(channels, "_rss", lambda kind, channel: None)
-    def page(url, options, **k):
-        seen.append((url[-24:], options["playlist_items"]))
-        if "b" * 22 in url: raise core.BeatError("The playlist does not exist.")
-        return {"entries": [{"id": x * 11, "title": f"{x} beat", "view_count": n} for x, n in (("x", 5), ("y", 90))]}
-    monkeypatch.setattr(core, "_extract", page)
-    out = c.feed(popular=True)
-    assert [v["views"] for v in out["videos"]] == [90, 5] and out["failed"] == 0
-    c.feed(popular=True)
-    assert len(seen) == 2
-    assert len(c.feed(popular=True, only=C1)["videos"]) == 2 and seen[-1] == ("LP" + "a" * 22, "1:60")
+def video(name, day=1.0, views=1, beat=True):
+    return {"id": name.ljust(11, "x"), "title": name, "published": time.time() - day * 86400, "views": views, "duration": 100, "beat": beat, "exact": False}
+
+
+def test_whole_lists_and_orders(tmp_path, monkeypatch):
+    c = channels.Channels(tmp_path / "c.json"); c.add({C1: "Beats", C2: "News"})
+    monkeypatch.setattr(channels, "_videos", lambda ch: [video("new", 1, 50)] if ch == C1 else [video("news", 0, 9000, False)])
+    asked = []
+    everything = [video("new", 1, 50), video("old", 900, 5000), video("mid", 10, 400)] + [video(f"m{n}", 100 + n) for n in range(60)]
+    monkeypatch.setattr(channels, "_all", lambda ch: asked.append(ch) or everything)
+    read(c)
+    assert asked == [C1]  # a channel without beats is not read in full
+    assert names(c, beats=True)[:2] == ["new", "mid"] and names(c)[0] == "news"
+    assert names(c, sort="popular", beats=True)[:2] == ["old", "mid"]
+    assert names(c, sort="trending", beats=True)[:2] == ["mid", "new"]
+    first, second = names(c, sort="random", beats=True), names(c, sort="random", beats=True)
+    assert len(first) == 48 and not {*first} & {*second[:15]} and len({*first, *second[:15]}) == 63
+    assert "news" in names(c, sort="random")  # each channel has its turn on the first screen
+    c._reader.join(5)
+    everything.pop(1)
+    c._catalogue.put(C1, everything, everything=True)
+    assert "old" not in names(c, sort="popular")
+    c._catalogue.put(C1, everything[:3], everything=True)
+    assert c.feed(only=C1)["total"] == 62
+
+
+def test_first_date_is_kept(tmp_path):
+    from catalogue import Catalogue
+    c = Catalogue(tmp_path / "v.db")
+    c.put(C1, [video("a", 15)]); c.put(C1, [{**video("a", 45), "views": None}])
+    [v] = c.videos({C1: "One"})
+    assert round((time.time() - v["published"]) / 86400) == 15 and v["views"] == 1
+    c.put(C1, [{**video("a", 17), "exact": True}])
+    assert round((time.time() - c.videos({C1: "One"})[0]["published"]) / 86400) == 17
+
+
+def test_damaged_catalogue(tmp_path):
+    from catalogue import Catalogue
+    (tmp_path / "v.db").write_bytes(b"no database" * 500)
+    assert Catalogue(tmp_path / "v.db").videos({C1: "One"}) == []
+
+
+def test_subscriptions(tmp_path):
+    ids = ["UC" + f"{n:022d}" for n in range(30)]
+    c = channels.Channels(tmp_path / "c.json"); c.add({C1: "Own"})
+    c._subscriptions({i: i for i in ids}, True, asked=True)
+    c.remove(ids[0])
+    other = channels.Channels(tmp_path / "c.json")
+    other._subscriptions({i: i for i in [*ids[:28], C2]}, True, asked=False)
+    now = {x["id"] for x in c.data()["channels"]}  # the change by the other program is seen
+    assert now == {C1, C2, *ids[1:28]}
+    c._subscriptions({ids[5]: "x"}, True, asked=False)  # a list that was cut off
+    c._subscriptions({ids[5]: "x"}, False, asked=False)
+    assert len(c.data()["channels"]) == len(now)
+
+
+def test_quiet_sync(tmp_path, monkeypatch):
+    c = channels.Channels(tmp_path / "c.json")
+    results = [{"channels": {C1: "One"}, "complete": True}, {"signed_out": True}]
+    monkeypatch.setattr(c, "_read_subscriptions", lambda *o: results.pop(0))
+    c.sync()
+    assert len(results) == 2  # never signed in
+    c._profile.mkdir(); c.sync(); c.sync()
+    assert len(results) == 1 and [x["id"] for x in c.data()["channels"]] == [C1] and c.login["state"] == "idle"
+    c._synced = 0; c._save(); c.sync()
+    assert "Sign in again" in c.login["message"] and len(c.data()["channels"]) == 1
+
+
+def test_quiet_window_gives_up():
+    import login
+    window, result = Window(), {}
+    window.run_js = lambda script: {"logged": False, "found": {}, "more": False}
+    login.watch(window, result, pause=0, limit=5)
+    assert result == {"signed_out": True} and window.events.closed.is_set()

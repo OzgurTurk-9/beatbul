@@ -2,11 +2,11 @@
 const $ = (id) => document.getElementById(id);
 const token = document.querySelector('meta[name="token"]').content;
 const GENRES = ["trap", "drill", "boom bap", "arabesk rap", "melodic", "R&B", "lo-fi", "jersey club", "afrobeat", "dark"];
-const STEP = 48;
-
 let tab = "discover", viewNo = 0, feedNo = 0;
 let query = "", page = 0, found = [];
-let channels = { channels: [], session: false, login: {} }, feed = [], feedLoaded = false, feedShown = STEP, feedFailed = 0, managing = false;
+let channels = { channels: [], session: false, login: {} }, managing = false;
+let feed = [], feedLoaded = false, feedTotal = 0, feedAt = 0, reading = {}, readTimer = 0;
+const FEED_KEEP = 600e3;  // after this, opening the tab looks for new videos
 const plugin = window.__JUCE__?.backend;  // only exists in the FL Studio plugin
 let similar = null, similarTimer = 0;
 let shown = [], current = null;
@@ -116,7 +116,7 @@ function openTab(name) {
     $("similar-query").focus();
   } else {
     renderChannels();
-    if (channels.channels.length && !feedLoaded) loadFeed();
+    if (channels.channels.length && !managing && (!feedLoaded || (Date.now() - feedAt > FEED_KEEP && $("channel-sort").value !== "random"))) loadFeed();
   }
 }
 
@@ -271,39 +271,66 @@ function renderChannels() {
 
 function renderFeed() {
   if (!feedLoaded) return show([]);
-  const channel = $("channel").value, only = $("only-beats").checked;
-  const known = new Set(channels.channels.map((c) => c.id));
-  const videos = feed.filter((v) => known.has(v.channel_id) && (!channel || v.channel_id === channel) && (!only || v.beat));
-  show(videos.slice(0, feedShown));
-  $("more").hidden = videos.length <= feedShown;
-  message(videos.length ? "" : feedFailed ? "YouTube is not returning channel videos right now. Press Refresh in a while."
-    : only ? "No videos recognized as beats. Try turning off \"Beats only\"." : "No videos found in these channels.");
+  show(feed);
+  $("more").hidden = feed.length >= feedTotal;
+  const failed = !reading.what && reading.failed > channels.channels.length / 10;
+  message(feed.length ? failed ? `YouTube did not return the newest videos of ${reading.failed} channels. Try again in a while.` : ""
+    : reading.what ? "Loading videos from your channels…"
+    : failed ? "YouTube is not returning channel videos right now. Try again in a while."
+    : $("only-beats").checked ? "No videos recognized as beats. Try turning off \"Beats only\"." : "No videos found in these channels.");
 }
 
-async function loadFeed(fresh = false) {
+// The server filters and sorts, because the channels can have tens of thousands of videos.
+async function loadFeed(next = false) {
   const no = ++feedNo, view = ++viewNo;
-  const popular = $("channel-sort").value === "popular";
-  const wanted = new URLSearchParams({ ...(fresh && { fresh: 1 }), ...(popular && { popular: 1, channel: $("channel").value }) });
-  if (!feedLoaded) message("Loading videos from your channels…");
+  const wanted = new URLSearchParams({ sort: $("channel-sort").value, channel: $("channel").value, start: next ? feed.length : 0, ...($("only-beats").checked && { beats: 1 }) });
+  if (!feedLoaded) message($("channel-sort").value === "random" ? "Picking beats at random…" : "Loading videos from your channels…");
+  if (next) busyMore(true);
   $("refresh").disabled = true;
   try {
     const data = await api(`/api/feed?${wanted}`);
     if (no !== feedNo) return;
-    feed = data.videos;
-    feedFailed = data.failed;
+    const known = new Set(next ? feed.map((v) => v.id) : []);
+    feed = next ? [...feed, ...data.videos.filter((v) => !known.has(v.id))] : data.videos;
+    feedTotal = data.videos.length ? data.total : feed.length;
+    if (!next) { feedAt = Date.now(); reading = { what: "new" }; watchReading(); }
     feedLoaded = true;
     if (tab === "channels" && !managing) renderFeed();
   } catch (error) {
     if (no === feedNo && view === viewNo) message(error.message, true);
-  } finally { if (no === feedNo) $("refresh").disabled = false; }
+  } finally { if (no === feedNo) { $("refresh").disabled = false; busyMore(false); } }
 }
 
 function reloadFeed() {
   feedLoaded = false;
-  feedShown = STEP;
+  feed = [];
   show([]);
   $("more").hidden = true;
   loadFeed();
+}
+
+// The server reads new videos, and whole channels every few days, in the background. Then the list is loaded again.
+async function watchReading() {
+  clearTimeout(readTimer);
+  const before = reading;
+  const now = await api("/api/reading").catch(() => ({}));
+  clearTimeout(readTimer);
+  reading = now;
+  $("reading").textContent = !now.what || !now.total ? ""
+    : `${now.what === "new" ? "Looking for new videos" : "Reading all videos of your beat channels"}: ${now.done} of ${now.total}`;
+  if (now.what) readTimer = setTimeout(watchReading, 2000);
+  if (tab !== "channels" || managing) return;
+  if (!feed.length && !now.what) renderFeed();  // the message changes
+  const stepDone = before.total && before.what !== now.what;
+  // Not under someone who is scrolling, and a random list stays as it is.
+  const untouched = scrollY < 200 && feed.length <= 48 && $("channel-sort").value !== "random";
+  if (feed.length < 12 ? now.total && now.done !== before.done || stepDone : stepDone && untouched) loadFeed();
+}
+
+function showFeed() {
+  if (managing) { managing = false; renderChannels(); }
+  scrollTo(0, 0);
+  reloadFeed();
 }
 
 async function changeChannels(change, status) {
@@ -311,10 +338,11 @@ async function changeChannels(change, status) {
   try {
     const before = channels.channels.length;
     channels = await api("/api/channels", change);
+    if (change.unfollow) feedLoaded = false;
     if (status && change.csv) status.textContent = `Following ${channels.channels.length} channels.`;
     if (channels.channels.length > before) { feedLoaded = false; managing = false; }
     if (tab === "channels") renderChannels();
-    if (!feedLoaded && channels.channels.length && tab === "channels") loadFeed();
+    if (!feedLoaded && !managing && channels.channels.length && tab === "channels") loadFeed();
     return true;
   } catch (error) {
     if (status) { status.textContent = error.message; status.classList.add("bad"); } else message(error.message, true);
@@ -325,12 +353,12 @@ async function changeChannels(change, status) {
 async function openChannel(id, title) {
   if (!channels.channels.some((c) => c.id === id) && !await changeChannels({ follow: id, title })) return;
   managing = false;
-  feedShown = STEP;
-  openTab("channels");
-  $("channel").value = id;
+  feedLoaded = false;
+  if ($("channel-sort").value === "random") $("channel-sort").value = "newest";
   $("only-beats").checked = false;
-  if ($("channel-sort").value === "popular") reloadFeed();
-  else if (feedLoaded) renderFeed();
+  $("channel").replaceChildren(...channels.channels.map((c) => new Option(c.title, c.id)));
+  $("channel").value = id;
+  openTab("channels");
 }
 
 async function logIn() {
@@ -962,19 +990,11 @@ $("similar-form").addEventListener("submit", (event) => {
 $("tab-channels").addEventListener("click", () => { managing = false; openTab("channels"); });
 $("more").addEventListener("click", () => {
   if (tab === "discover") return search(query, true);
-  feedShown += STEP;
-  renderFeed();
+  loadFeed(true);
 });
-$("channel").addEventListener("change", () => {
-  feedShown = STEP;
-  if (managing) { managing = false; renderChannels(); } else renderFeed();
-  // A single channel's most viewed videos are requested separately, as a longer list.
-  if ($("channel-sort").value === "popular") reloadFeed();
-});
-$("channel-sort").addEventListener("change", () => { if (managing) { managing = false; renderChannels(); } reloadFeed(); });
+for (const id of ["channel", "channel-sort", "only-beats"]) $(id).addEventListener("change", () => showFeed());
 for (const id of ["sort", "period"]) $(id).addEventListener("change", () => search(query));
-$("only-beats").addEventListener("change", () => { feedShown = STEP; if (!managing) renderFeed(); });
-$("refresh").addEventListener("click", () => loadFeed(true));
+$("refresh").addEventListener("click", () => { $("channel-sort").value = "random"; showFeed(); });
 $("manage").addEventListener("click", () => { managing = !managing; renderChannels(); if (!managing && !feedLoaded) loadFeed(); });
 $("login").addEventListener("click", logIn);
 $("logout").addEventListener("click", async () => { if (await changeChannels({ logout: true }, $("login-status"))) renderChannels(); });

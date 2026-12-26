@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ FORMATS = {
 SAMPLE_RATE = "44100"
 PAGE_SIZE = 24
 SMALL = "bestaudio[abr<=80]/worstaudio/worst"
-SORTS = ("relevance", "newest", "views")
+SORTS = ("relevance", "newest", "views", "trending", "random")
 # YouTube's upload date filter: its code and the limit in days. The filter lets older videos through, so the limit is enforced here too.
 PERIODS = {"": (0, None), "day": (2, 1.1), "week": (3, 7.9), "month": (4, 31.9), "year": (5, 366)}
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{n}{i}" for n in ("COM", "LPT") for i in range(1, 10))}
@@ -97,9 +98,12 @@ def _remember(key: tuple, find: Callable[[], list[dict]]) -> list[dict]:
 def search(query: str, page: int = 0, sort: str = "relevance", period: str = "") -> list[dict]:
     """Search YouTube. A pasted link returns just that video. Recent searches are kept for a short while."""
     query = query.strip()
-    if sort == "newest" and "://" not in query:  # all pages are cut from one list
+    if sort in ("newest", "trending", "random") and "://" not in query:  # all pages are cut from one list
+        videos = _remember((query, sort, period), lambda: _collect(query, sort, period))
+        if sort == "random" and page == 0:
+            random.shuffle(videos)  # the kept list itself, so that the next pages follow the same order
         first = page * PAGE_SIZE
-        return _remember((query, sort, period), lambda: _newest(query, period))[first:first + PAGE_SIZE]
+        return videos[first:first + PAGE_SIZE]
     return _remember((query, page, sort, period), lambda: _search(query, page, sort, period))
 
 
@@ -110,7 +114,7 @@ def _search(query: str, page: int, sort: str, period: str) -> list[dict]:
             raise BeatError("This link is not for a single YouTube video.")
         return [] if page else _videos(f"https://www.youtube.com/watch?v={found}", 1, 1)
     first = page * PAGE_SIZE + 1
-    videos = _recent(_videos(_results(query, sort, period), first, first + PAGE_SIZE - 1), period)
+    videos = _dated(_recent(_videos(_results(query, sort, period), first, first + PAGE_SIZE - 1), period))
     # YouTube's "popular" order is close to the view count, but not the same.
     return sorted(videos, key=lambda v: v["views"] or 0, reverse=True) if sort == "views" else videos
 
@@ -130,17 +134,48 @@ def _recent(videos: list[dict], period: str) -> list[dict]:
     return [v for v in videos if v["published"] and time.time() - v["published"] < days * 86400]
 
 
-def _newest(query: str, period: str) -> list[dict]:
-    """YouTube removed sorting by date in early 2026, so recent results are collected and sorted here."""
+def likely_date(published: float | None, now: float) -> float | None:
+    """yt-dlp turns "2 days ago" into a midnight up to a day and a half too late, so such a video would come
+    before newer ones with an exact time. This returns the middle of what the words can mean."""
+    if not published or published % 86400:
+        return published
+    days = round((round(now / 86400) * 86400 - published) / 86400)
+    if days < 1:
+        return published
+    unit = 1 if days < 14 else 7 if days < 30 else 30 if days < 360 else 365
+    return now - (days + unit / 2) * 86400
+
+
+def _dated(videos: list[dict]) -> list[dict]:
+    now = time.time()
+    return [{**v, "published": likely_date(v["published"], now)} for v in videos]
+
+
+def _collect(query: str, sort: str, period: str) -> list[dict]:
+    """YouTube removed sorting by date in early 2026 and never had these other orders, so results are collected and sorted here."""
     spans = {"": ("day", "week", "month"), "day": ("day",), "week": ("day", "week"), "month": ("day", "week", "month"),
              "year": ("day", "week", "month", "year")}[period]
+    if sort == "random" and not period:
+        spans = ("month", "year", "")
     with ThreadPoolExecutor(len(spans)) as pool:
         found = list(pool.map(lambda span: _recent(_videos(_results(query, "relevance", span), 1, 60), span), spans))
     videos = list({v["id"]: v for part in found for v in part}.values())
     if not videos and not period:  # rare topic: nothing in the last month
         videos = [v for v in _videos(_results(query, "relevance", ""), 1, 60) if v["published"]]
-    videos.sort(key=lambda v: v["published"], reverse=True)
-    return videos
+    videos = _dated(videos)
+    if sort == "newest":
+        videos.sort(key=lambda v: v["published"], reverse=True)
+    return trending(videos) if sort == "trending" else videos
+
+
+def trending(videos: list[dict], days: int = 31) -> list[dict]:
+    """The most views a day first, for videos of the last weeks. Older ones follow."""
+    now = time.time()
+
+    def rank(video: dict) -> tuple[bool, float]:
+        age = max(now - video["published"], 0) / 86400 if video["published"] else 9999
+        return age <= days, (video["views"] or 0) / (age + 1)  # the added day keeps a video of an hour ago from winning with ten views
+    return sorted(videos, key=rank, reverse=True)
 
 
 def _videos(target: str, first: int, last: int) -> list[dict]:

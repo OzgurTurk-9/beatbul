@@ -94,7 +94,10 @@ def test_sorting(app, monkeypatch):
     assert names(sort="newest") == "abd" and names(sort="newest", period="week") == "ab"
     count = len(urls)
     assert names(sort="newest") == "abd" and names(sort="newest", page=1) == "" and len(urls) == count
+    assert names(sort="trending") == "".join(sorted("abd", key=lambda k: -ages[k] * 10 / (ages[k] + 1)))
+    assert sorted(names(sort="random")) == list("abcd") and names(sort="random", page=1) == ""
     assert call(app, "api/search?q=x&sort=evil")[0] == 400
+    assert call(app, "api/feed?sort=evil")[0] == 400 and call(app, "api/feed?sort=random&beats=1")[1] == {"videos": [], "total": 0}
     assert [v["title"] for v in call(app, "api/search?q=x&sort=newest&period=day")[1]] == ["a"]
 
 

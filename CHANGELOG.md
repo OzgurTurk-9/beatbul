@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- "My channels" now has all beats of the channels you follow, not only their last 15 videos. The first time, they are read in the background, which can take several minutes with many channels. After that the list opens right away.
+- New orders "Trending" (the most views a day in the last month) and "Random", in "My channels" and in searches.
+- "Refresh" shows other beats each time, picked at random from old and new ones of all channels.
+- "Newest" looks for new videos by itself when you come back to it, and no longer mixes up the order of videos for which YouTube only says "2 days ago".
+- "Beats only" leaves out tutorials, vlogs, reactions, beatboxing, sample packs and finished songs, and videos with "beat" in another sense.
+- If you signed in with Google, your YouTube subscriptions are updated automatically every few hours. A channel you removed in Beatbul stays removed.
+
 ## 1.3.0
 
 - Right-click a text field to cut, copy, paste or select all.

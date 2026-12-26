@@ -52,3 +52,11 @@ def test_urls(url, ok):
     ("Şarkı ığü 140 BPM...", "Şarkı ığü 140 BPM"), ("???", "beat"), ("CON", "_CON")])
 def test_names(title, name):
     assert core.safe_name(title) == name
+
+
+def test_likely_date():
+    day = 86400
+    now = 20000 * day + 16 * 3600.0
+    assert core.likely_date(now - 5000, now) == now - 5000 and core.likely_date(None, now) is None
+    age = lambda days: (now - core.likely_date((20001 - days) * day, now)) / day
+    assert [age(n) for n in (1, 2, 14, 60, 730)] == [1.5, 2.5, 17.5, 75, 912.5]

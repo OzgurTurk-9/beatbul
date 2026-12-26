@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import clipboard
 import core
-from channels import Channels, is_channel_id
+from channels import SORTS, Channels, is_channel_id
 from sections import Sections
 from similar import Similar, Styles
 from sounds import TONES, Sounds
@@ -261,10 +261,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({kind: [[n, tag(n)] for n in names] for kind, names in (("genres", GENRES), ("moods", MOODS))})
         if url.path == "/api/channels":
             return self._json(self.server.channels.data())
+        if url.path == "/api/reading":
+            return self._json(self.server.channels.reading())
         if url.path == "/api/feed":
             only = query.get("channel", [""])[0]
-            return self._json(self.server.channels.feed(
-                "fresh" in query, "popular" in query, only if is_channel_id(only) else None))
+            sort = query.get("sort", ["newest"])[0]
+            start = query.get("start", ["0"])[0]
+            if sort not in SORTS or not start.isdecimal():
+                return self._json({"error": "Invalid request."}, 400)
+            return self._json(self.server.channels.feed(sort, only if is_channel_id(only) else None, "beats" in query, int(start)))
         if url.path == "/api/sections":
             video = query.get("id", [""])[0]
             if not core.is_video_id(video):

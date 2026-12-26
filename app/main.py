@@ -10,6 +10,7 @@ from server import UI, Server
 def main():
     server = Server()
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    server.channels.keep_synced()
     try:
         import webview
         if sys.platform == "win32":

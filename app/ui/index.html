@@ -42,6 +42,8 @@
       <option value="relevance">Relevance</option>
       <option value="newest">Newest</option>
       <option value="views">Most viewed</option>
+      <option value="trending">Trending</option>
+      <option value="random">Random</option>
     </select>
     <select id="period" aria-label="Upload date">
       <option value="">Any time</option>
@@ -57,10 +59,13 @@
     <select id="channel-sort" aria-label="Sort by">
       <option value="newest">Newest</option>
       <option value="popular">Most viewed</option>
+      <option value="trending">Trending</option>
+      <option value="random">Random</option>
     </select>
     <label class="check"><input id="only-beats" type="checkbox" checked> Beats only</label>
     <span class="grow"></span>
-    <button id="refresh" class="text" type="button">Refresh</button>
+    <span id="reading" role="status"></span>
+    <button id="refresh" class="text" type="button" title="Show other beats, picked at random">Refresh</button>
     <button id="manage" class="text" type="button">Manage channels</button>
   </section>
 
@@ -83,7 +88,7 @@
     <div class="ways">
       <div>
         <h2>Sign in with Google</h2>
-        <p>Sign in to YouTube as usual in the window that opens. It closes by itself once your channels are read. Your password only goes to Google.</p>
+        <p>Sign in to YouTube as usual in the window that opens. It closes by itself once your channels are read, and from then on your subscriptions are updated automatically. Your password only goes to Google.</p>
         <div class="row">
           <button id="login" class="button" type="button">Sign in</button>
           <button id="logout" class="text" type="button" hidden>Sign out</button>

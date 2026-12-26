@@ -22,7 +22,8 @@ import analysis
 import core
 import style
 import tags
-from channels import TLS, _BEAT
+from beats import is_beat
+from channels import TLS
 
 LISTEN = 16  # results that are compared by sound; more would take long, and YouTube blocks computers that fetch a lot
 WORKERS = 2
@@ -274,13 +275,13 @@ class Similar:
                 artists, song = [query], ""
         if song:
             name = f"{', '.join(artists)} - {song}"
-            found = [v for v in core.search(f"{artists[0]} {song}") if not _BEAT.search(v["title"])]
+            found = [v for v in core.search(f"{artists[0]} {song}") if not is_beat(v["title"])]
             if not found:
                 raise core.BeatError("This song was not found on YouTube. Try a YouTube link.")
             return artists, name, [found[0]["id"]]
         who = plain(artists[0])
         found = [v for v in core.search(f"{artists[0]} official audio")
-                 if who in plain(f"{v['channel']} {v['title']}") and SHORTEST <= (v["duration"] or 0) <= LONGEST and not _BEAT.search(v["title"])]
+                 if who in plain(f"{v['channel']} {v['title']}") and SHORTEST <= (v["duration"] or 0) <= LONGEST and not is_beat(v["title"])]
         return artists, artists[0], [v["id"] for v in found[:2]]
 
     def _search(self, artists, genres, moods, leave_out) -> tuple[bool, list[dict]]:
@@ -291,7 +292,7 @@ class Similar:
         if artists:
             who = artists[0]
             own = [v for v in core.search(f"{who} type beat") if plain(who) in plain(v["title"])]
-            named = len([v for v in own if _BEAT.search(v["title"])]) >= 4
+            named = len([v for v in own if is_beat(v["title"])]) >= 4
             if named:
                 more = [f"{who} {kind} type beat" for kind in (genre, mood) if kind]
                 with ThreadPoolExecutor(2) as pool:
@@ -307,7 +308,7 @@ class Similar:
                 if place >= len(found):
                     continue
                 video = found[place]
-                if (video["id"] in seen or not _BEAT.search(video["title"]) or channels[video["channel"]] >= 4
+                if (video["id"] in seen or not is_beat(video["title"]) or channels[video["channel"]] >= 4
                         or not SHORTEST <= (video["duration"] or SHORTEST) <= LONGEST):
                     continue
                 seen.add(video["id"])
