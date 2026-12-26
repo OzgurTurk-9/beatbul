@@ -135,6 +135,7 @@ if (-not $installed -or $InstallOnly) {
 $app = Join-Path $root 'app'
 New-Item -ItemType Directory -Force (Join-Path $app 'ui') | Out-Null
 Copy-Item (Join-Path $source '*.py') $app -Force
+Copy-Item (Join-Path $source '*.npz') $app -Force
 Copy-Item (Join-Path $source 'ui\*') (Join-Path $app 'ui') -Force
 if ($InstallOnly) { exit 0 }
 

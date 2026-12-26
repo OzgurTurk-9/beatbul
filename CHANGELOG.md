@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- New "Similar" tab: type an artist, or paste a YouTube or Spotify link to a song, and get beats that suit it.
+- Beatbul listens to the song and describes it, such as "Drake x Jersey Club type beat", with tags such as #dark, #emotional, #hard or #chill, and its BPM and key.
+- The first 16 beats found are listened to as well. The ones that sound the most like the song come first, with their own tags.
+
 ## 1.1.1
 
 - Beatbul has a logo. It is the icon of the app, its window and its shortcuts, and is shown at the top of the app and the plugin.

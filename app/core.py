@@ -27,6 +27,7 @@ FORMATS = {
 }
 SAMPLE_RATE = "44100"
 PAGE_SIZE = 24
+SMALL = "bestaudio[abr<=80]/worstaudio/worst"
 SORTS = ("relevance", "newest", "views")
 # YouTube's upload date filter: its code and the limit in days. The filter lets older videos through, so the limit is enforced here too.
 PERIODS = {"": (0, None), "day": (2, 1.1), "week": (3, 7.9), "month": (4, 31.9), "year": (5, 366)}
@@ -262,7 +263,8 @@ def _download(url, formats, folder, progress, detect=False, store=None) -> Beat:
         return Beat(title, channel, info.get("duration"), files, analysis)
 
 
-def _fetch(url: str, folder: Path, wanted: str, progress: Callable[[float], None] | None = None) -> tuple[dict, Path]:
+def _fetch(url: str, folder: Path, wanted: str, progress: Callable[[float], None] | None = None,
+           quality: str = "bestaudio/best") -> tuple[dict, Path]:
     """The video's details and its audio, unconverted."""
     def hook(d):
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
@@ -270,7 +272,7 @@ def _fetch(url: str, folder: Path, wanted: str, progress: Callable[[float], None
             progress(min(d.get("downloaded_bytes", 0) / total, 1.0))
 
     options = {
-        "format": "bestaudio/best",
+        "format": quality,
         "outtmpl": os.path.join(folder, "source.%(ext)s"),
         "noplaylist": True,
         "playlist_items": "1",
@@ -293,6 +295,12 @@ def fetch_audio(video: str, folder: Path, limit: int) -> tuple[dict, Path]:
                   f"!is_live & live_status!=?is_upcoming & duration<=?{limit}")
 
 
+def fetch_small(video: str, folder: Path, limit: int) -> tuple[dict, Path]:
+    """The video's details and a small copy of its audio, enough for judging its style."""
+    return _fetch(f"https://www.youtube.com/watch?v={video}", folder,
+                  f"!is_live & live_status!=?is_upcoming & duration<=?{limit}", quality=SMALL)
+
+
 def fetch_for_sections(video: str, folder: Path, limit: int) -> tuple[dict, Path | None]:
     """The video's details and a small copy of its audio for finding sections. No audio is fetched if the video has chapters."""
     def skip(info, *, incomplete=False):
@@ -303,7 +311,7 @@ def fetch_for_sections(video: str, folder: Path, limit: int) -> tuple[dict, Path
         return "too long" if (info.get("duration") or 0) > limit else None
 
     options = {
-        "format": "bestaudio[abr<=80]/worstaudio/worst", "outtmpl": os.path.join(folder, "source.%(ext)s"),
+        "format": SMALL, "outtmpl": os.path.join(folder, "source.%(ext)s"),
         "noplaylist": True, "match_filter": skip, "quiet": True, "no_warnings": True, "noprogress": True,
         "logger": _Silent(), "js_runtimes": _js_runtimes(),
     }

@@ -12,12 +12,13 @@ Beatbul is a personal project for private use. You are responsible for having th
 ## Features
 
 - **Search and listen.** Search YouTube by relevance, date or views, and play beats without downloading them.
+- **Similar beats.** Give an artist or a link to a song. Beatbul listens to it, describes it ("Drake x Jersey Club type beat", #dark) and lists the beats that sound the most like it.
 - **Channels.** Follow beat channels, or sign in with Google to bring in your subscriptions.
 - **Sections and loops.** Intros, hooks and other parts are found automatically. Click one to loop it without a gap, in whole bars.
 - **Downloads.** WAV (44.1 kHz, 24-bit) or MP3 (320 kbps), with the BPM and key in the file name.
 - **FL Studio.** Drag beats from the plugin straight to the Playlist, in the original key or a new one. WAV files carry their tempo, so FL Studio can fit them to the project.
 
-BPM, key and sections are estimates unless the video states them. Check them by ear.
+BPM, key, sections, genres and moods are estimates unless the video states them. Check them by ear.
 
 ## Installation
 
@@ -55,7 +56,7 @@ The interface is a web page served by a small Python server that only listens on
 | `docs/` | Logo for this page |
 | `ci/` | Scripts that test the installed app and plugin on Windows |
 
-Search and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), audio conversion uses [FFmpeg](https://ffmpeg.org), and key detection uses [Keysh](https://pypi.org/project/keysh/), whose model is licensed for non-commercial use only.
+Search and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), audio conversion uses [FFmpeg](https://ffmpeg.org), and key detection uses [Keysh](https://pypi.org/project/keysh/), whose model is licensed for non-commercial use only. Genres, moods and likeness come from [Discogs-EffNet](https://essentia.upf.edu/models.html) by the Music Technology Group, Universitat Pompeu Fabra (CC BY-NC-SA 4.0, non-commercial), which is downloaded on first use. `app/style.npz` adds what was learned on top of it from openly accessible beats on the Internet Archive and songs from MTG-Jamendo.
 
 ## Development
 

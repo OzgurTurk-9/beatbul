@@ -79,6 +79,21 @@ ol li { margin-bottom: 8px; }
 #channel-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #channel-list button { color: var(--muted); }
 
+#similar { max-width: 760px; margin: 5vh auto 40px; text-align: center; }
+#similar-form { display: flex; gap: 10px; margin-top: 24px; }
+#similar-query { flex: 1; min-width: 0; padding: 11px 20px; background: var(--raised); border: 1px solid transparent; border-radius: 99px; }
+#similar-query::placeholder { color: var(--muted); }
+#similar-query:focus { outline: none; border-color: var(--muted); }
+#similar-form .button { background: var(--accent); color: var(--on-accent); font-weight: 600; white-space: nowrap; }
+#reference { margin-top: 36px; }
+#reference-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#reference-headline { margin-top: 4px; font-size: 24px; text-wrap: balance; }
+#reference-tags { justify-content: center; margin-top: 12px; font-size: 15px; }
+#similar-step { margin-top: 24px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#similar-step.working { animation: wait 1s ease-in-out infinite alternate; }
+.tags { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--accent); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.card .tags { margin-bottom: 10px; }
+
 #results { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 36px 22px; }
 .card { min-width: 0; display: flex; flex-direction: column; }
 .cover { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--raised); }

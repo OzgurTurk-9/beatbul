@@ -46,6 +46,8 @@ Test-Packages
 Test-Home
 Add-Type -AssemblyName System.Drawing
 (New-Object Drawing.Icon "$root\app\ui\beatbul.ico").Dispose()  # the window cannot open with an icon that .NET cannot read
+& "$root\venv\Scripts\python.exe" -X utf8 "$PSScriptRoot\try_similar.py"
+if ($LASTEXITCODE) { throw 'The sound of a beat could not be described.' }
 
 # An environment that runs from a junction (version 0.5.0 made these) has to be rebuilt.
 $env:UV_PYTHON_INSTALL_DIR = "$root\python"

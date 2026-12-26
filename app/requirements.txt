@@ -3,4 +3,5 @@ imageio-ffmpeg
 numpy
 certifi
 keysh>=1.2
+onnxruntime
 pywebview>=6

@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 import core
 from channels import Channels, is_channel_id
 from sections import Sections
+from similar import Similar, Styles
 from sounds import TONES, Sounds
 from store import Store
 
@@ -194,6 +195,7 @@ class Server(ThreadingHTTPServer):
         self.jobs = Jobs(self.settings, History(settings_file.with_name("downloads.jsonl")), self.sounds.store)
         self.sections = Sections(settings_file.with_name("sections.json"))
         self.channels = Channels(settings_file.with_name("channels.json"))
+        self.similar = Similar(Styles(settings_file.with_name("styles.json"), settings_file.with_name("models")))
         self.pick_folder = None  # set by main.py or headless.py
         self.token = secrets.token_urlsafe(24)
         self.host = f"127.0.0.1:{self.server_port}"
@@ -354,6 +356,11 @@ class Handler(BaseHTTPRequestHandler):
             if not core.is_video_id(data.get("id")) or data.get("format") not in core.FORMATS:
                 return self._json({"error": "Invalid request."}, 400)
             return self._json(self.server.jobs.add(data["id"], str(data.get("title", ""))[:300], data["format"]))
+        if self.path == "/api/similar":
+            text = data.get("q")
+            if not isinstance(text, str) or not text.strip():
+                return self._json({"error": "Type an artist or paste a link."}, 400)
+            return self._json(self.server.similar.ask(text[:300]))
         if self.path in ("/api/tone", "/api/loop"):
             return self._ask_sound(self.path.rpartition("/")[2], data)
         if self.path == "/api/open":

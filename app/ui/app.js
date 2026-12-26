@@ -8,6 +8,7 @@ let tab = "discover", viewNo = 0, feedNo = 0;
 let query = "", page = 0, found = [];
 let channels = { channels: [], session: false, login: {} }, feed = [], feedLoaded = false, feedShown = STEP, feedFailed = 0, managing = false;
 const plugin = window.__JUCE__?.backend;  // only exists in the FL Studio plugin
+let similar = null, similarTimer = 0;
 let shown = [], current = null;
 let jobs = [], pollTimer = 0;
 
@@ -57,7 +58,11 @@ function message(text, bad = false) {
 function show(videos) {
   shown = videos;
   const old = new Map([...$("results").children].map((c) => [c.dataset.id, c]));
-  $("results").replaceChildren(...videos.map((v) => old.get(v.id) || card(v)));
+  // A card is kept as it is, unless the beat has tags that it does not show yet, or no longer has.
+  $("results").replaceChildren(...videos.map((v) => {
+    const kept = old.get(v.id);
+    return kept && !!kept.querySelector(".tags") === !!v.tags?.length ? kept : card(v);
+  }));
   updateButtons();
   markCurrent();
 }
@@ -83,7 +88,9 @@ function card(video) {
     meta.append(name);
   } else meta.append(video.channel);
   for (const part of details(video)) meta.append(" · " + part);
-  node.append(cover, title, meta, actions(video));
+  node.append(cover, title, meta);
+  if (video.tags?.length) node.append(tagList(el("ul", "tags"), video.tags));
+  node.append(actions(video));
   return node;
 }
 
@@ -91,17 +98,22 @@ function card(video) {
 function openTab(name) {
   tab = name;
   viewNo++;
-  for (const t of ["discover", "channels"]) $("tab-" + t).toggleAttribute("aria-current", t === name);
+  for (const t of ["discover", "similar", "channels"]) $("tab-" + t).toggleAttribute("aria-current", t === name);
   message("");
   scrollTo(0, 0);
+  $("similar").hidden = name !== "similar";
+  if (name !== "discover") $("start").hidden = $("search-bar").hidden = true;
+  if (name !== "channels") $("channel-bar").hidden = $("connect").hidden = true;
   if (name === "discover") {
-    $("channel-bar").hidden = $("connect").hidden = true;
     $("start").hidden = !!query;
     $("search-bar").hidden = !query || query.includes("://");
     show(found);
     $("more").hidden = !query || !found.length || query.includes("://");
+  } else if (name === "similar") {
+    $("more").hidden = true;
+    renderSimilar();
+    $("similar-query").focus();
   } else {
-    $("start").hidden = $("search-bar").hidden = true;
     renderChannels();
     if (channels.channels.length && !feedLoaded) loadFeed();
   }
@@ -137,6 +149,47 @@ async function search(text, next = false) {
 function busyMore(busy) {
   $("more").disabled = busy;
   $("more").textContent = busy ? "Loading…" : "Show more";
+}
+
+/* Similar beats: the server listens to the reference and to the beats it finds, the page asks how far it is */
+function tagList(list, tags) {
+  list.replaceChildren(...tags.map((tag) => el("li", "", tag)));
+  return list;
+}
+
+function findSimilar(text) {
+  clearTimeout(similarTimer);
+  similar = { query: text, state: "working", step: "Looking up the reference…", reference: null, videos: [], note: "" };
+  renderSimilar();
+  const mine = similar;
+  const ask = async () => {
+    try {
+      const now = await api("/api/similar", { q: text });
+      if (similar?.query !== mine.query) return;
+      similar = now;
+    } catch (error) {
+      similar = { ...similar, state: "failed", error: error.message };
+    }
+    if (tab === "similar") renderSimilar();
+    if (similar.state === "working") similarTimer = setTimeout(ask, 700);
+  };
+  ask();
+}
+
+function renderSimilar() {
+  const { state, step, reference, videos = [], note, error } = similar || {};
+  $("reference").hidden = !reference;
+  if (reference) {
+    $("reference-name").textContent = reference.name;
+    $("reference-headline").textContent = reference.headline;
+    $("reference-headline").hidden = !reference.headline;
+    tagList($("reference-tags"), [...reference.tags, reference.bpm && `${reference.bpm} BPM`, reference.key].filter(Boolean));
+  }
+  $("similar-step").textContent = state === "working" ? step : note || "";
+  $("similar-step").hidden = !$("similar-step").textContent;
+  $("similar-step").classList.toggle("working", state === "working");
+  show(videos);
+  message(state === "failed" ? error : "", true);
 }
 
 /* Channels */
@@ -745,6 +798,12 @@ $("search").addEventListener("submit", (event) => {
 $("tab-discover").addEventListener("click", () => {
   if (tab === "discover") { query = ""; found = []; $("query").value = ""; }
   openTab("discover");
+});
+$("tab-similar").addEventListener("click", () => openTab("similar"));
+$("similar-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("similar-query").value.trim();
+  if (text) findSimilar(text);
 });
 $("tab-channels").addEventListener("click", () => { managing = false; openTab("channels"); });
 $("more").addEventListener("click", () => {

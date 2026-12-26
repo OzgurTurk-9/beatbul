@@ -41,6 +41,7 @@ Type: files; Name: "{autodesktop}\Beat İndirici.lnk"
 
 [Files]
 Source: "..\app\*.py"; DestDir: "{app}\app"; Flags: ignoreversion
+Source: "..\app\*.npz"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\requirements.txt"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\app\ui\*"; DestDir: "{app}\app\ui"; Flags: ignoreversion
 Source: "..\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion
