@@ -92,6 +92,18 @@ ol li { margin-bottom: 8px; }
 #similar-step { margin-top: 24px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #similar-step.working { animation: wait 1s ease-in-out infinite alternate; }
 .tags { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--accent); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.tags button { color: inherit; font-variant-numeric: inherit; }
+.tags button:hover { text-decoration: underline; text-underline-offset: 3px; }
+#tag-editor { width: min(520px, calc(100vw - 32px)); margin: auto; padding: 28px; border: 0; border-radius: 16px; background: var(--raised); color: var(--text); }
+#tag-editor::backdrop { background: rgb(0 0 0 / .6); }
+#tag-video { margin-top: 4px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tag-genres, #tag-moods { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.chip { padding: 5px 14px; border-radius: 99px; background: var(--hover); font-size: 13.5px; }
+.chip:hover { background: var(--line); }
+.chip[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+#tag-error { margin-top: 16px; color: var(--bad); }
+#tag-editor .row { align-items: center; margin-top: 24px; gap: 20px; }
+#tag-save { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .card .tags { margin-bottom: 10px; }
 
 #results { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 36px 22px; }

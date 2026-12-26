@@ -1,8 +1,8 @@
 """Describes how a track sounds: genre, mood, and a short list of numbers for comparing it with other tracks.
 
-Discogs-EffNet, from the Music Technology Group (UPF), listens to the track. style.npz holds what was learned on top of it
-from about a thousand labelled beats and songs with open access. Run as a program, this prints the result for one file, so that the
-memory of the model is given back afterwards.
+Two models listen to the track: Discogs-EffNet, from the Music Technology Group (UPF), and CLAP2-M, from LAION. They are right more often
+together than either is alone. style.npz holds what was learned on top of them from about a thousand labelled beats and songs with open
+access. Run as a program, this prints the result for one file, so that the memory of the models is given back afterwards.
 """
 from __future__ import annotations
 
@@ -18,16 +18,22 @@ from pathlib import Path
 import imageio_ffmpeg
 import numpy as np
 
-MODEL = "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx"
-MODEL_SHA256 = "a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c"
+# File name, address and SHA-256 of each model
+MODELS = {
+    "effnet": ("discogs-effnet.onnx",
+               "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx",
+               "a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c"),
+    "clap": ("clap2-medium.onnx",
+             "https://raw.githubusercontent.com/OzgurTurk-9/beatbul/28b52ad56c8007e688c628e082fc476706830f0a/clap2-medium-audio-uint8.onnx",
+             "ccc093e8c9c131f2628ff4d8ffcc5df312ee9110943e6c25ca2700d3a8bb06b8"),
+}
 
 RATE = 16000
 FRAME, HOP, BANDS, PATCH = 512, 256, 96, 128
 SECONDS = 420
-# How sure to be before naming the first genre, and a second one
-GENRE_SURE = (0.15, 0.3)
-# The same for moods, as a multiple of how common the mood is
-MOOD_SURE = (1.3, 1.6)
+CLAP_RATE, CLAP_FRAME, CLAP_HOP, CLAP_BANDS, CLAP_PATCH = 32000, 1024, 320, 128, 16
+CLAP_WINDOW = 20 * CLAP_RATE  # what CLAP2 hears at once: two halves from different places in the first CLAP_SECONDS
+CLAP_SECONDS = 200
 _download = threading.Lock()
 
 
@@ -55,66 +61,117 @@ def _patches(audio: np.ndarray) -> np.ndarray:
     return mel[:count * PATCH].reshape(count, PATCH, BANDS)
 
 
-def _decode(source: Path, seconds: int = SECONDS) -> np.ndarray:
+def _clap_filters() -> np.ndarray:
+    """The HTK mel scale with triangles of equal height, as CLAP2 was trained with."""
+    top = 2595 * np.log10(1 + 16000 / 700)
+    edges = 700 * (10 ** (np.linspace(2595 * np.log10(1 + 50 / 700), top, CLAP_BANDS + 2) / 2595) - 1)
+    freqs = np.arange(CLAP_FRAME // 2 + 1) * CLAP_RATE / CLAP_FRAME
+    low, mid, high = edges[:-2, None], edges[1:-1, None], edges[2:, None]
+    return np.maximum(0, np.minimum((freqs - low) / (mid - low), (high - freqs) / (high - mid))).astype("f4")
+
+
+def _clap_patches(audio: np.ndarray) -> np.ndarray:
+    """CLAP2's input: squares of 16 bands by 16 frames, the lowest bands first."""
+    padded = np.pad(audio, CLAP_FRAME // 2, mode="reflect")
+    frames = np.lib.stride_tricks.sliding_window_view(padded, CLAP_FRAME)[::CLAP_HOP]
+    power = np.abs(np.fft.rfft(frames * np.hanning(CLAP_FRAME + 1)[:-1].astype("f4"), axis=1)).astype("f4") ** 2
+    mel = 10 * np.log10(np.maximum(power @ _clap_filters().T, 1e-10))
+    missing = -len(mel) % CLAP_PATCH
+    mel = np.concatenate([mel, np.full((missing, CLAP_BANDS), mel.min(), "f4")])
+    squares = mel.reshape(-1, CLAP_PATCH, CLAP_BANDS // CLAP_PATCH, CLAP_PATCH).transpose(2, 0, 3, 1)
+    return squares.reshape(1, -1, CLAP_PATCH ** 2)
+
+
+def _clap_window(audio: np.ndarray) -> np.ndarray:
+    """Two pieces in one window tell as much as two whole windows, in half the time."""
+    half = CLAP_WINDOW // 2
+    room = len(audio) - half
+    if room <= half:
+        return np.resize(audio, CLAP_WINDOW)  # repeats a short track
+    return np.concatenate([audio[start:start + half] for start in (room // 4, room * 3 // 4)])
+
+
+def _decode(source: Path, seconds: int = SECONDS, rate: int = RATE) -> np.ndarray:
     raw = subprocess.run(
         [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(source), "-map", "0:a:0",
-         "-t", str(seconds), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+         "-t", str(seconds), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"],
         capture_output=True, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     return np.frombuffer(raw, dtype="<f4")
 
 
-def fetch_model(folder: Path) -> Path:
-    """The model file (18 MB), downloaded on first use."""
-    file = folder / "discogs-effnet.onnx"
+def fetch_models(folder: Path) -> Path:
+    """The folder with the models (86 MB), which are downloaded on first use."""
     with _download:
-        if file.exists():
-            return file
-        import certifi
-        import ssl
-        with urllib.request.urlopen(MODEL, timeout=60, context=ssl.create_default_context(cafile=certifi.where())) as reply:
-            data = reply.read()
-        if hashlib.sha256(data).hexdigest() != MODEL_SHA256:
-            raise OSError("The downloaded sound model is damaged.")
-        folder.mkdir(parents=True, exist_ok=True)
-        temp = file.with_suffix(f".{os.getpid()}.part")
-        temp.write_bytes(data)
-        temp.replace(file)
-    return file
+        for name, address, sha256 in MODELS.values():
+            file = folder / name
+            if file.exists():
+                continue
+            import certifi
+            import ssl
+            with urllib.request.urlopen(address, timeout=60, context=ssl.create_default_context(cafile=certifi.where())) as reply:
+                data = reply.read()
+            if hashlib.sha256(data).hexdigest() != sha256:
+                raise OSError("The downloaded sound model is damaged.")
+            folder.mkdir(parents=True, exist_ok=True)
+            temp = file.with_suffix(f".{os.getpid()}.part")
+            temp.write_bytes(data)
+            temp.replace(file)
+    return folder
 
 
-def describe(source: Path, model: Path) -> dict:
-    """{"genres": [...], "moods": [...], "vector": [...]}, likeliest first. Raises an error if it cannot be done."""
-    found = subprocess.run([sys.executable, "-X", "utf8", __file__, str(source), str(model)], capture_output=True, text=True,
+def describe(source: Path, models: Path) -> dict:
+    """{"genre_chances": {...}, "mood_chances": {...}, "vector": [...]}. Moods are relative to how common they are."""
+    found = subprocess.run([sys.executable, "-X", "utf8", __file__, str(source), str(models)], capture_output=True, text=True,
                            encoding="utf-8", timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if found.returncode:
         raise OSError((found.stderr.strip().splitlines() or ["The sound could not be analyzed."])[-1])
     return json.loads(found.stdout)
 
 
-def judge(embedding: np.ndarray, head) -> dict:
-    x = (embedding / np.linalg.norm(embedding) - head["mean"]) / head["scale"]
-    score = head["genre_weights"] @ x + head["genre_bias"]
+def _unit(x: np.ndarray) -> np.ndarray:
+    return x / np.linalg.norm(x)
+
+
+def _chances(score: np.ndarray) -> np.ndarray:
     chance = np.exp(score - score.max())
-    chance /= chance.sum()
-    mood = 1 / (1 + np.exp(-(head["mood_weights"] @ x + head["mood_bias"]))) / head["mood_base"]
-    def best(names, values, sure):
-        return [str(names[i]) for i, least in zip(values.argsort()[::-1], sure) if values[i] >= least]
-    vector = head["basis"] @ (x / np.linalg.norm(x))
-    return {"genres": best(head["genres"], chance, GENRE_SURE), "moods": best(head["moods"], mood, MOOD_SURE),
-            "vector": [round(float(v), 4) for v in vector / np.linalg.norm(vector)]}
+    return chance / chance.sum()
 
 
-def main(source: str, model: str) -> None:
+def judge(effnet: np.ndarray, clap: np.ndarray, head) -> dict:
+    """What the two embeddings of a track mean."""
+    x = {"effnet": effnet, "clap": clap}
+    x = {model: (_unit(e) - head[f"{model}_mean"]) / head[f"{model}_scale"] for model, e in x.items()}
+    genre = {model: dict(zip(head[f"{model}_genres"].tolist(),
+                             _chances(head[f"{model}_genre_weights"] @ e + head[f"{model}_genre_bias"]).tolist())) for model, e in x.items()}
+    # Both have a say in the genres that both know. The others keep the chance that EffNet gives them.
+    chance = genre["effnet"]
+    both = {g: (chance[g] * c) ** 0.5 for g, c in genre["clap"].items()}
+    share = sum(chance[g] for g in both) / sum(both.values())
+    chance |= {g: c * share for g, c in both.items()}
+    mood = sum(head[f"{model}_mood_weights"] @ e + head[f"{model}_mood_bias"] for model, e in x.items())
+    mood = 1 / (1 + np.exp(-mood)) / head["mood_base"]
+    vector = _unit(np.concatenate([_unit(head[f"{model}_basis"] @ _unit(e)) for model, e in x.items()]))
+    return {"genre_chances": {g: round(c, 4) for g, c in chance.items()},
+            "mood_chances": {m: round(float(c), 4) for m, c in zip(head["moods"].tolist(), mood)},
+            "vector": [round(float(v), 4) for v in vector]}
+
+
+def main(source: str, models: str) -> None:
     import onnxruntime
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) // 2))  # half of the CPU stays free
+
+    def load(model: str):
+        return onnxruntime.InferenceSession(Path(models) / MODELS[model][0], options, providers=["CPUExecutionProvider"])
+
     patches = _patches(_decode(Path(source)))
     if len(patches) < 4:
         raise ValueError("The track is too short to analyze.")
-    session = onnxruntime.InferenceSession(model, options, providers=["CPUExecutionProvider"])
-    embeddings = session.run(["embeddings"], {"melspectrogram": patches})[0]
+    effnet = load("effnet").run(["embeddings"], {"melspectrogram": patches})[0].mean(axis=0)
+    window = _clap_window(_decode(Path(source), CLAP_SECONDS, CLAP_RATE))
+    clap = load("clap").run(["embedding"], {"patches": _clap_patches(window)})[0][0]
     with np.load(Path(__file__).with_name("style.npz")) as head:
-        print(json.dumps(judge(embeddings.mean(axis=0), head)))
+        print(json.dumps(judge(effnet, clap, head)))
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@
 - New "Similar" tab: type an artist, or paste a YouTube or Spotify link to a song, and get beats that suit it.
 - Beatbul listens to the song and describes it, such as "Drake x Jersey Club type beat", with tags such as #dark, #emotional, #hard or #chill, and its BPM and key.
 - The first 16 beats found are listened to as well. The ones that sound the most like the song come first, with their own tags.
+- What a producer writes in the title or description counts as well, such as "Dark Drill Type Beat".
+- Click a tag to correct it. Beatbul remembers it, and uses it for tracks that sound very much alike.
 
 ## 1.1.1
 

@@ -58,10 +58,10 @@ function message(text, bad = false) {
 function show(videos) {
   shown = videos;
   const old = new Map([...$("results").children].map((c) => [c.dataset.id, c]));
-  // A card is kept as it is, unless the beat has tags that it does not show yet, or no longer has.
+  // A card is kept as it is, unless the beat's tags are different now.
   $("results").replaceChildren(...videos.map((v) => {
     const kept = old.get(v.id);
-    return kept && !!kept.querySelector(".tags") === !!v.tags?.length ? kept : card(v);
+    return kept && kept.dataset.tags === String(v.tags || "") ? kept : card(v);
   }));
   updateButtons();
   markCurrent();
@@ -70,6 +70,7 @@ function show(videos) {
 function card(video) {
   const node = el("article", "card");
   node.dataset.id = video.id;
+  node.dataset.tags = String(video.tags || "");
   const cover = el("button", "cover");
   const img = el("img");
   img.src = `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`;
@@ -89,7 +90,7 @@ function card(video) {
   } else meta.append(video.channel);
   for (const part of details(video)) meta.append(" · " + part);
   node.append(cover, title, meta);
-  if (video.tags?.length) node.append(tagList(el("ul", "tags"), video.tags));
+  if (video.tags) node.append(tagList(el("ul", "tags"), video.tags, { id: video.id, title: video.title, genres: video.genres, moods: video.moods }));
   node.append(actions(video));
   return node;
 }
@@ -152,9 +153,57 @@ function busyMore(busy) {
 }
 
 /* Similar beats: the server listens to the reference and to the beats it finds, the page asks how far it is */
-function tagList(list, tags) {
-  list.replaceChildren(...tags.map((tag) => el("li", "", tag)));
+// With a target, the genre and mood tags are buttons that open the editor.
+function tagList(list, tags, target) {
+  const item = (text, title) => {
+    const li = el("li");
+    if (!target) { li.textContent = text; return li; }
+    const button = el("button", "", text);
+    button.title = title;
+    button.addEventListener("click", () => editTags(target));
+    li.append(button);
+    return li;
+  };
+  const fixed = tags.filter((t) => !t.startsWith("#"));
+  const named = tags.filter((t) => t.startsWith("#"));
+  if (target && !named.length) named.push("# Add a tag");
+  list.replaceChildren(...named.map((t) => item(t, "Wrong? Click to correct it")), ...fixed.map((t) => el("li", "", t)));
   return list;
+}
+
+/* Correcting tags: the server remembers them and learns from them */
+let tagNames = null, editing = null;
+
+async function editTags(target) {
+  try { tagNames ??= await api("/api/tags"); }
+  catch (error) { return message(error.message, true); }
+  editing = target;
+  $("tag-video").textContent = target.title;
+  $("tag-error").hidden = true;
+  for (const kind of ["genres", "moods"]) {
+    $("tag-" + kind).replaceChildren(...tagNames[kind].map(([name, tag]) => {
+      const chip = el("button", "chip", tag);
+      chip.dataset.name = name;
+      chip.setAttribute("aria-pressed", target[kind].includes(name));
+      chip.addEventListener("click", () => chip.setAttribute("aria-pressed", chip.getAttribute("aria-pressed") !== "true"));
+      return chip;
+    }));
+  }
+  $("tag-editor").showModal();
+}
+
+async function saveTags() {
+  const chosen = (kind) => [...$("tag-" + kind).querySelectorAll("[aria-pressed=true]")].map((chip) => chip.dataset.name);
+  $("tag-save").disabled = true;
+  try {
+    const now = await api("/api/tags", { id: editing.id, genres: chosen("genres"), moods: chosen("moods") });
+    if (now && similar?.query === now.query) similar = now;
+    $("tag-editor").close();
+    if (tab === "similar") renderSimilar();
+  } catch (error) {
+    $("tag-error").textContent = error.message;
+    $("tag-error").hidden = false;
+  } finally { $("tag-save").disabled = false; }
 }
 
 function findSimilar(text) {
@@ -183,7 +232,8 @@ function renderSimilar() {
     $("reference-name").textContent = reference.name;
     $("reference-headline").textContent = reference.headline;
     $("reference-headline").hidden = !reference.headline;
-    tagList($("reference-tags"), [...reference.tags, reference.bpm && `${reference.bpm} BPM`, reference.key].filter(Boolean));
+    tagList($("reference-tags"), [...reference.tags, reference.bpm && `${reference.bpm} BPM`, reference.key].filter(Boolean),
+      state === "ready" && reference.id ? { ...reference, title: reference.name } : null);
   }
   $("similar-step").textContent = state === "working" ? step : note || "";
   $("similar-step").hidden = !$("similar-step").textContent;
@@ -799,6 +849,7 @@ $("tab-discover").addEventListener("click", () => {
   if (tab === "discover") { query = ""; found = []; $("query").value = ""; }
   openTab("discover");
 });
+$("tag-save").addEventListener("click", saveTags);
 $("tab-similar").addEventListener("click", () => openTab("similar"));
 $("similar-form").addEventListener("submit", (event) => {
   event.preventDefault();

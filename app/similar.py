@@ -21,6 +21,7 @@ import numpy as np
 import analysis
 import core
 import style
+import tags
 from channels import TLS, _BEAT
 
 LISTEN = 16  # results that are compared by sound; more would take long, and YouTube blocks computers that fetch a lot
@@ -28,9 +29,9 @@ WORKERS = 2
 GIVE_UP = 3  # failures in a row after which YouTube is left alone
 SHORTEST, LONGEST = 60, 480  # seconds
 KEEP = 2000  # described videos
-VERSION = 1  # descriptions by an older version are made again
+VERSION = 2  # descriptions by an older version are made again
 SAME_TEMPO = 0.1  # what the same tempo adds to the likeness, which goes from -1 to 1
-TAGS = {"R&B": "rnb", "Aggressive": "hard"}
+SAME_TAG = 0.05  # and each genre or mood in common
 
 _NOISE = re.compile(r"\([^)]*\)|\[[^\]]*\]|\*[^*]*\*|[\"“”][^\"“”]*[\"“”]|\bfree\b|\bfor profit\b|\b(?:19|20)\d\d\b", re.I)
 _FEATURED = re.compile(r"\s*[(\[]?\b(?:feat|ft|featuring)\b\.?.*", re.I)
@@ -40,10 +41,6 @@ _NEVER = re.compile(r"\b(?:beats?|instrumentals?|trap|drill|boom ?bap|lo-?fi|pho
 _DESCRIBING = re.compile(r"(?:(?:club|rage|afro|house|rock|pop|cloud|detroit|west|east|coast|rap|dark|sad|emotional|emo|hard|aggressive|chill|happy|"
                          r"melodic|guitar|piano|ambient|dreamy|storytelling|soul|soulful|samples?|old|school|uk|ny|instru|hype|vibes?|love|"
                          r"indie|punk|\d\w*)\W*)+", re.I)
-
-
-def tag(name: str) -> str:
-    return "#" + (TAGS.get(name) or re.sub(r"[^a-z0-9]", "", name.lower()))
 
 
 def plain(text: str) -> str:
@@ -119,11 +116,12 @@ class Styles:
             return known
         with tempfile.TemporaryDirectory(prefix="style-", ignore_cleanup_errors=True) as tmp:
             info, source = core.fetch_small(video, Path(tmp), style.SECONDS * 3)
-            heard = style.describe(source, style.fetch_model(self._models))
+            heard = style.describe(source, style.fetch_models(self._models))
             title, text = info.get("title") or "", info.get("description") or ""
             bpm = analysis.bpm_from_text(title) or analysis.bpm_from_text(text)
             key = analysis.key_from_text(title) or analysis.key_from_text(text, labelled_only=True)
             heard["bpm"] = bpm or analysis.estimate_bpm(analysis._decode(source))
+            heard["written"] = tags.written(title, text)
             heard["key"] = key or (analysis.keysh_key(source) if with_key else None)
         artists = info.get("artists") or ([info["artist"]] if info.get("artist") else [])
         heard.update(title=title, channel=info.get("channel") or "", artists=[str(a) for a in artists])
@@ -147,8 +145,8 @@ class Styles:
 class Similar:
     """One search at a time: a new one ends the one before."""
 
-    def __init__(self, styles: Styles):
-        self.styles = styles
+    def __init__(self, styles: Styles, corrections: tags.Corrections):
+        self.styles, self.corrections = styles, corrections
         self._lock = threading.Lock()
         self._job: dict | None = None
 
@@ -159,11 +157,31 @@ class Similar:
             job = self._job
             if not job or job["query"] != query or job.get("told"):
                 job = self._job = {"query": query, "state": "working", "step": "Looking up the reference…",
-                                   "reference": None, "videos": [], "note": ""}
+                                   "reference": None, "videos": [], "note": "", "heard": {}}
                 threading.Thread(target=self._run, args=(job,), daemon=True).start()
             if job["state"] == "failed":
                 job["told"] = True
-            return dict(job)
+            return {k: v for k, v in job.items() if k != "heard"}
+
+    def correct(self, video: str, genres: list[str], moods: list[str]) -> dict | None:
+        """Sets the tags of a video that was heard, and gives the current search back with new tags. The order stays."""
+        self.corrections.set(video, self.styles.get(video), genres, moods)
+        with self._lock:
+            job = self._job
+            if not job:
+                return None
+            job["videos"] = [self._tagged(v, job["heard"].get(v["id"])) for v in job["videos"]]
+            reference = job["reference"]
+            if reference and reference["id"]:
+                found = self.corrections.tags(reference["id"], job["heard"][reference["id"]])
+                job["reference"] = {**reference, **found, "tags": _shown(found), "headline": headline(reference["artists"], **found)}
+        return self.ask(job["query"])
+
+    def _tagged(self, video: dict, heard: dict | None) -> dict:
+        if not heard:
+            return video
+        found = self.corrections.tags(video["id"], heard)
+        return {**video, **found, "tags": _shown(found) + ([f"{heard['bpm']:g} BPM"] if heard["bpm"] else [])}
 
     def close(self) -> None:
         with self._lock:
@@ -200,9 +218,13 @@ class Similar:
             named = artists_in(title)
             artists = artists or named or heard[0]["artists"] or split_song(title)[0]
             name = name or title
-        genres = _common(h["genres"] for h in heard)
-        moods = _common(h["moods"] for h in heard)
-        reference = {"name": name, "headline": headline(artists, genres, moods), "tags": [tag(t) for t in genres + moods],
+        single = songs[0] if len(songs) == 1 and heard else None
+        each = [self.corrections.tags(single or "", h) for h in heard]
+        found = {kind: _common(e[kind] for e in each) for kind in ("genres", "moods")}
+        genres, moods = found["genres"], found["moods"]
+        if single:
+            job["heard"][single] = heard[0]
+        reference = {"id": single, "artists": artists, "name": name, "headline": headline(artists, genres, moods), **found, "tags": _shown(found),
                      "bpm": heard[0]["bpm"] if len(heard) == 1 else None, "key": heard[0]["key"] if len(heard) == 1 else None}
         self._set(job, reference=reference, step="Searching for beats…")
 
@@ -210,7 +232,7 @@ class Similar:
         if not videos:
             raise core.BeatError("No beats found for this reference. Try another artist or song.")
         if not named:  # nobody names beats after this artist: the beats that sound alike tell whom it resembles
-            reference = {**reference, "headline": headline([], genres, moods)}
+            reference = {**reference, "artists": [], "headline": headline([], genres, moods)}
         if not heard:
             return self._set(job, state="ready", step="", reference=reference, videos=videos,
                              note=f"The reference could not be listened to, so these beats are not sorted by sound. {failure or ''}".strip())
@@ -219,16 +241,17 @@ class Similar:
         vector = np.mean([h["vector"] for h in heard], axis=0)
         vector /= np.linalg.norm(vector) or 1
         known, blocked = self._listen(job, videos)
-        likeness = {v: float(np.dot(h["vector"], vector)) + SAME_TEMPO * _same_tempo(h["bpm"], reference["bpm"]) for v, h in known.items()}
+        job["heard"].update(known)
+        videos = [self._tagged(v, known.get(v["id"])) for v in videos]
+        likeness = {v["id"]: float(np.dot(known[v["id"]]["vector"], vector)) + SAME_TEMPO * _same_tempo(known[v["id"]]["bpm"], reference["bpm"])
+                    + SAME_TAG * len({*genres, *moods} & {*v["genres"], *v["moods"]}) for v in videos if v["id"] in known}
         ranked = sorted((v for v in videos if v["id"] in likeness), key=lambda v: likeness[v["id"]], reverse=True)
-        for video in ranked:
-            h = known[video["id"]]
-            video["tags"] = [tag(t) for t in h["genres"][:1] + h["moods"]] + ([f"{h['bpm']:g} BPM"] if h["bpm"] else [])
         if not named:
             votes: Counter = Counter()
             for place, video in enumerate(ranked[:8]):
                 votes.update({a: 1 / (place + 2) for a in artists_in(video["title"])})
-            reference = {**reference, "headline": headline([a for a, _ in votes.most_common(1)], genres, moods)}
+            artists = [a for a, _ in votes.most_common(1)]
+            reference = {**reference, "artists": artists, "headline": headline(artists, genres, moods)}
         note = "YouTube is not letting more beats be compared right now, so only some are sorted by sound." if blocked else ""
         self._set(job, state="ready", step="", note=note, reference=reference,
                   videos=ranked + [v for v in videos if v["id"] not in likeness])
@@ -314,6 +337,10 @@ class Similar:
 
 class _Replaced(Exception):
     pass
+
+
+def _shown(found: dict) -> list[str]:
+    return [tags.tag(name) for name in found["genres"] + found["moods"]]
 
 
 def _common(lists) -> list[str]:

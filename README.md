@@ -56,7 +56,7 @@ The interface is a web page served by a small Python server that only listens on
 | `docs/` | Logo for this page |
 | `ci/` | Scripts that test the installed app and plugin on Windows |
 
-Search and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), audio conversion uses [FFmpeg](https://ffmpeg.org), and key detection uses [Keysh](https://pypi.org/project/keysh/), whose model is licensed for non-commercial use only. Genres, moods and likeness come from [Discogs-EffNet](https://essentia.upf.edu/models.html) by the Music Technology Group, Universitat Pompeu Fabra (CC BY-NC-SA 4.0, non-commercial), which is downloaded on first use. `app/style.npz` adds what was learned on top of it from openly accessible beats on the Internet Archive and songs from MTG-Jamendo.
+Search and downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), audio conversion uses [FFmpeg](https://ffmpeg.org), and key detection uses [Keysh](https://pypi.org/project/keysh/), whose model is licensed for non-commercial use only. Genres, moods and likeness come from [Discogs-EffNet](https://essentia.upf.edu/models.html) by the Music Technology Group, Universitat Pompeu Fabra (CC BY-NC-SA 4.0, non-commercial), and [CLAP2-M](https://huggingface.co/laion/clap2-medium-audioxl-s1B) by LAION (Apache 2.0). Both are downloaded on first use, CLAP2-M in a smaller form from the `models` branch, which must not be rewritten. `app/style.npz` adds what was learned on top of them from openly accessible beats on the Internet Archive and songs from MTG-Jamendo.
 
 ## Development
 

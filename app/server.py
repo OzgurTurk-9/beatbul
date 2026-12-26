@@ -20,6 +20,7 @@ from sections import Sections
 from similar import Similar, Styles
 from sounds import TONES, Sounds
 from store import Store
+from tags import GENRES, MOODS, Corrections, tag
 
 FOLDER = Path.home() / "Music" / "Beats"
 OLD_FOLDER = FOLDER.with_name("Beatler")  # default before 1.0.0; stays in use where it exists
@@ -195,7 +196,8 @@ class Server(ThreadingHTTPServer):
         self.jobs = Jobs(self.settings, History(settings_file.with_name("downloads.jsonl")), self.sounds.store)
         self.sections = Sections(settings_file.with_name("sections.json"))
         self.channels = Channels(settings_file.with_name("channels.json"))
-        self.similar = Similar(Styles(settings_file.with_name("styles.json"), settings_file.with_name("models")))
+        self.similar = Similar(Styles(settings_file.with_name("styles.json"), settings_file.with_name("models")),
+                               Corrections(settings_file.with_name("corrections.json")))
         self.pick_folder = None  # set by main.py or headless.py
         self.token = secrets.token_urlsafe(24)
         self.host = f"127.0.0.1:{self.server_port}"
@@ -249,6 +251,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(self.server.jobs.list())
         if url.path == "/api/settings":
             return self._json(self.server.settings.data())
+        if url.path == "/api/tags":
+            return self._json({kind: [[n, tag(n)] for n in names] for kind, names in (("genres", GENRES), ("moods", MOODS))})
         if url.path == "/api/channels":
             return self._json(self.server.channels.data())
         if url.path == "/api/feed":
@@ -361,6 +365,15 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(text, str) or not text.strip():
                 return self._json({"error": "Type an artist or paste a link."}, 400)
             return self._json(self.server.similar.ask(text[:300]))
+        if self.path == "/api/tags":
+            genres, moods = data.get("genres"), data.get("moods")
+            if (not core.is_video_id(data.get("id")) or not isinstance(genres, list) or not isinstance(moods, list)
+                    or not {*map(str, genres)} <= {*GENRES} or not {*map(str, moods)} <= {*MOODS}):
+                return self._json({"error": "Invalid request."}, 400)
+            try:
+                return self._json(self.server.similar.correct(data["id"], genres, moods))
+            except Exception as exc:  # the user should see unexpected errors too
+                return self._json({"error": str(exc) or type(exc).__name__}, 502)
         if self.path in ("/api/tone", "/api/loop"):
             return self._ask_sound(self.path.rpartition("/")[2], data)
         if self.path == "/api/open":
